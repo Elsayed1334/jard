@@ -513,7 +513,7 @@ function viewSession(sid, tab) {
             '<div class="main"><div class="nm">' + esc(l.name) + '</div><div class="sub"><span dir="ltr">' + esc(l.code || "") + '</span>' +
             (l.loc ? '<span>📍 ' + esc(l.loc) + '</span>' : '') + '</div></div>' +
             '<div class="qty">' + (done ? fmtQ(l.qty) : "—") + '<small>' + L("دفتري ", "book ") + fmtQ(l.book) + '</small></div>' +
-            (done && Math.abs(d) > 1e-9 ? '<span class="tag" style="background:' + (d < 0 ? "#FDEDED" : "#E6FBF8") + ';color:' + (d < 0 ? "#D64545" : "#0E9488") + '">' + (d > 0 ? "+" : "") + fmtQ(d) + '</span>' : "") +
+            (done && Math.abs(d) > 1e-9 ? '<span class="tag" style="background:' + (d < 0 ? "#FDEDED" : "#E6FBF8") + ';color:' + (d < 0 ? "#D64545" : "#0E9488") + '">' + nb((d > 0 ? "+" : "") + fmtQ(d)) + '</span>' : "") +
             '</div>';
         }).join("") + '</div>';
       box.onclick = function (e) { var r = e.target.closest("[data-iid]"); if (r) go("#/count/" + sid + "/" + r.getAttribute("data-iid")); };
