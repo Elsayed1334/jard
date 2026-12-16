@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>جرد — جرد المخزون والبضائع</title>
+<meta name="description" content="جرد: تطبيق جرد المخزون والبضائع — أصناف، جلسات جرد، عد بالباركود، فروقات وتقارير، شغل أوفلاين كامل. مجاني بالكامل.">
+<meta name="theme-color" content="#0B1F3A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#/home" aria-label="جرد">
+    <svg class="logo" viewBox="0 0 200 200" aria-hidden="true">
+      <g stroke="#fff" stroke-width="8" stroke-linejoin="round">
+        <polygon points="100,20 174,61 100,102 26,61" fill="#1E3A5F"/>
+        <polygon points="26,61 100,102 100,184 26,143" fill="#0B1F3A"/>
+        <polygon points="174,61 100,102 100,184 174,143" fill="#14B8A6"/>
+      </g>
+      <path d="M121 136 L139 155 L161 112" fill="none" stroke="#fff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span class="brand-txt"><b id="brandAr">جرد</b><i>JARD</i></span>
+  </a>
+  <div class="top-actions">
+    <button id="langBtn" class="icon-btn" type="button" title="English / العربية">EN</button>
+    <div id="authSlot" class="auth-slot"></div>
+  </div>
+</header>
+
+<div id="netBar" class="netbar" hidden></div>
+
+<main id="app" class="app" aria-live="polite"></main>
+
+<nav class="tabbar" id="tabbar">
+  <a href="#/home" data-tab="home"><span class="ic">🏠</span><span class="lb" data-i18n="tab_home">الرئيسية</span></a>
+  <a href="#/items" data-tab="items"><span class="ic">📦</span><span class="lb" data-i18n="tab_items">الأصناف</span></a>
+  <a href="#/sessions" data-tab="sessions"><span class="ic">📋</span><span class="lb" data-i18n="tab_sessions">الجرد</span></a>
+  <a href="#/reports" data-tab="reports"><span class="ic">📊</span><span class="lb" data-i18n="tab_reports">التقارير</span></a>
+  <a href="#/more" data-tab="more"><span class="ic">⋯</span><span class="lb" data-i18n="tab_more">المزيد</span></a>
+</nav>
+
+<div id="sheetHost"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<section id="printArea" class="print-area"></section>
+
+<script src="sheet.js?v=1"></script>
+<script src="auth.js?v=1"></script>
+<script src="app.js?v=4"></script>
+</body>
+</html>
