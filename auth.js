@@ -38,6 +38,45 @@
     });
     var j = await r.json();
     if (!r.ok) throw new Error('REFRESH');
+   الواجهة: JardAuth.user / onChange / signUp / signIn / google / reset / signOut / pull / push / msg
+   الضيف شغال بالكامل بدون حساب؛ الحساب بيحفظ نسخة على Firestore في jard/{uid}. */
+(function (g) {
+  "use strict";
+  var FB = { k: 'AIzaSyDMgFwNHLEght81AcSMFAnEQ4EqQHxz5u0', p: 'itqan-ifrs' };
+  var AK = 'jard-auth';          /* مفتاح الجلسة على الجهاز */
+  var COLL = 'jard';             /* Firestore: jard/{uid} */
+  var A = null, subs = [];
+  try { A = JSON.parse(localStorage.getItem(AK) || 'null'); } catch (e) { A = null; }
+
+  function persist() { try { if (A) localStorage.setItem(AK, JSON.stringify(A)); else localStorage.removeItem(AK); } catch (e) {} }
+  function emit() { var u = A ? { uid: A.uid, email: A.email, verified: !!A.ver, name: A.name || '' } : null;
+    subs.forEach(function (cb) { try { cb(u); } catch (e) {} }); }
+
+  async function idt(path, body) {
+    var r = await fetch('https://identitytoolkit.googleapis.com/v1/' + path + '?key=' + FB.k, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    var j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || 'ERR');
+    return j;
+  }
+  function setAuth(j) {
+    A = Object.assign(A || {}, {
+      email: j.email || (A && A.email), uid: j.localId || (A && A.uid),
+      idToken: j.idToken, refreshToken: j.refreshToken,
+      exp: Date.now() + (+j.expiresIn || 3600) * 1000 - 60000
+    });
+    persist();
+  }
+  async function token(force) {
+    if (!A) return null;
+    if (!force && Date.now() < A.exp) return A.idToken;
+    var r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + FB.k, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(A.refreshToken)
+    });
+    var j = await r.json();
+    if (!r.ok) throw new Error('REFRESH');
     A.idToken = j.id_token; A.refreshToken = j.refresh_token;
     A.exp = Date.now() + (+j.expires_in || 3600) * 1000 - 60000;
     persist(); return A.idToken;
