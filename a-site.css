@@ -1,0 +1,7 @@
+/* ===== هوية A ===== */
+:root{ --bg:#f7f3e9; --card:#fffdf8; --ink:#1d2a24; --muted:#5a6a61; --line:#e3dbc9; --brand:#0b6b4f; }
+body.v-a{ background:#f7f3e9; color:#1d2a24; font-family:"Cairo","Noto Sans Arabic","Segoe UI",system-ui,sans-serif; }
+body.v-a header,body.v-a .top,body.v-a .site-head,body.v-a .nav,body.v-a .navbar{ background:#fffdf8; border-bottom:1px solid #e3dbc9; }
+body.v-a .btn,body.v-a button{ border-radius:12px; }
+body.v-a input,body.v-a select,body.v-a textarea{ background:#fffdf8; color:#1d2a24; border-color:#e3dbc9; border-radius:10px; }
+body.v-a a{ color:#0b6b4f; }
