@@ -8,3 +8,4 @@ body.v-a a{ color:#0b6b4f; }
 body.v-a .topbar{background:#fffdf8;border-bottom:1px solid #e3dbc9}
 body.v-a .topbar .top-actions,body.v-a .topbar .top-actions *{color:#1d2a24}
 body.v-a .topbar .top-actions .btn,body.v-a .topbar .top-actions button{background:#efe8d8;color:#0b6b4f;border:1px solid #e3dbc9}
+body.v-a .topbar{color:#1d2a24 !important}
