@@ -235,3 +235,44 @@ img,video,iframe{max-width:100%}
   .adsx,.adsx-slot,[data-adsx-slot],[class*="ad-slot"],[class*="adslot"]{max-height:90px!important;height:90px!important}
   .adsx iframe,.adsx-slot iframe{height:90px!important;max-height:90px!important}
 }
+
+/* ===== إعلانات: مقاس طبيعي متمركز آخر الصفحة — بدون قص أو تصغير ===== */
+.adsx,.adsx-slot,[data-adsx-slot],[class*="ad-slot"],[class*="adslot"]{
+  position:relative!important;display:block!important;
+  width:100%!important;max-width:340px!important;
+  height:auto!important;max-height:280px!important;min-height:0!important;
+  margin:14px auto!important;padding:0!important;
+  border-radius:14px!important;box-shadow:0 6px 18px rgba(15,42,29,.10)!important;
+  background:transparent!important;overflow:hidden!important;
+}
+.adsx iframe,.adsx-slot iframe,[class*="ad-slot"] iframe,[class*="adslot"] iframe,
+.adsx img,.adsx-slot img{
+  display:block!important;margin:0 auto!important;
+  width:100%!important;max-width:340px!important;
+  height:250px!important;max-height:280px!important;min-height:0!important;
+  border:0!important;border-radius:14px!important;
+}
+.adsx>*,.adsx-slot>*{max-width:340px!important;margin-left:auto!important;margin-right:auto!important}
+
+/* ===== إعلانات (نهائي): مقاس طبيعي متمركز، أولوية قصوى ===== */
+html body .adsx,html body .adsx-slot,html body [data-adsx-slot],html body [class*="ad-slot"],html body [class*="adslot"]{
+  width:100%!important;max-width:340px!important;height:auto!important;max-height:280px!important;min-height:0!important;
+  margin:16px auto!important;padding:0!important;overflow:hidden!important;display:block!important;
+  border-radius:14px!important;box-shadow:0 6px 18px rgba(15,42,29,.10)!important;background:transparent!important;
+}
+html body .adsx iframe,html body .adsx-slot iframe,html body [class*="ad-slot"] iframe,html body [class*="adslot"] iframe,
+html body .adsx img,html body .adsx-slot img{
+  width:100%!important;max-width:340px!important;height:250px!important;max-height:280px!important;min-height:0!important;
+  display:block!important;margin:0 auto!important;border:0!important;border-radius:14px!important;
+}
+html body .adsx>*,html body .adsx-slot>*{max-width:340px!important;margin-left:auto!important;margin-right:auto!important}
+
+/* ===== الإعلان آخر الصفحة بدل أول شاشة (بدون لمس كود الشبكة) ===== */
+body{display:flex;flex-direction:column;min-height:100vh}
+body > .adsx, body > [data-adsx-slot], body > .adsx-top{order:9}
+
+/* ===== إعلان واحد فقط: إخفاء سلوت before-main على أي صفحة فيها سلوت end-of-main ===== */
+body:has([data-adsx-slot="end-of-main"]) > .adsx-top,
+body:has([data-adsx-slot="end-of-main"]) > .adsx[data-adsx-slot="before-main"]{
+  display:none!important;
+}
