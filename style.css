@@ -276,3 +276,7 @@ body:has([data-adsx-slot="end-of-main"]) > .adsx-top,
 body:has([data-adsx-slot="end-of-main"]) > .adsx[data-adsx-slot="before-main"]{
   display:none!important;
 }
+
+/* ===== إعلان before-main آخر الصفحة داخل حاويات .app / #app ===== */
+#app:has(> .adsx-top),.app:has(> .adsx-top),#app:has(> .adsx[data-adsx-slot="before-main"]),.app:has(> .adsx[data-adsx-slot="before-main"]){display:flex!important;flex-direction:column!important}
+#app > .adsx-top,.app > .adsx-top,#app > .adsx[data-adsx-slot="before-main"],.app > .adsx[data-adsx-slot="before-main"]{order:9!important}
