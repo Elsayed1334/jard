@@ -240,3 +240,9 @@ body:has([data-adsx-slot="end-of-main"]) > .adsx[data-adsx-slot="before-main"],
 body:has([data-adsx-slot="end-of-main"]) > .adsx-top{display:none!important}
 #app:has(> .adsx-top),.app:has(> .adsx-top){display:flex!important;flex-direction:column!important}
 #app > .adsx-top,.app > .adsx-top,#app > .adsx[data-adsx-slot="before-main"],.app > .adsx[data-adsx-slot="before-main"]{order:9!important}
+
+/* ===== 18 ديسمبر: مفيش عنصر أعرض من الشاشة ===== */
+html,body{max-width:100%;overflow-x:hidden}
+html body > main,html body > #app,html body > #main,html body > .app,html body > .wrap,html body > .page{
+  width:100%!important;box-sizing:border-box}
+html body img,html body video,html body iframe,html body canvas,html body svg{max-width:100%}
