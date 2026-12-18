@@ -280,3 +280,15 @@ body:has([data-adsx-slot="end-of-main"]) > .adsx[data-adsx-slot="before-main"]{
 /* ===== إعلان before-main آخر الصفحة داخل حاويات .app / #app ===== */
 #app:has(> .adsx-top),.app:has(> .adsx-top),#app:has(> .adsx[data-adsx-slot="before-main"]),.app:has(> .adsx[data-adsx-slot="before-main"]){display:flex!important;flex-direction:column!important}
 #app > .adsx-top,.app > .adsx-top,#app > .adsx[data-adsx-slot="before-main"],.app > .adsx[data-adsx-slot="before-main"]{order:9!important}
+
+/* ===== إعلانات: حجم طبيعي بلا فراغات (الكونتينر على قد الكريات) ===== */
+html body .adsx,html body .adsx-slot,html body [data-adsx-slot]{
+  height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
+  padding:0!important;margin:14px auto!important;
+}
+html body .adsx iframe,html body .adsx-slot iframe,html body [data-adsx-slot] iframe,
+html body .adsx img,html body .adsx-slot img{
+  width:auto!important;max-width:100%!important;height:auto!important;max-height:280px!important;min-height:0!important;
+  display:block!important;margin:0 auto!important;border:0!important;border-radius:12px!important;
+}
+html body .adsx:empty,html body .adsx-slot:empty{display:none!important;min-height:0!important}
