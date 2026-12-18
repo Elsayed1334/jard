@@ -211,3 +211,12 @@ body.focus-mode .app{padding-bottom:24px}
   .print-area .pf{margin-top:14px;border-top:1px solid #bbb;padding-top:6px;font-size:9pt;color:#444;display:flex;justify-content:space-between}
   .print-area .brk{page-break-inside:avoid}
 }
+
+/* ================= THEME v2 — سلامة العرض واللمس (طبقة آمنة) ================= */
+html{overflow-x:clip}
+body{overflow-x:clip;max-width:100%}
+img,video,iframe{max-width:100%}
+:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media (max-width:640px){
+  button,[role="button"],.btn,.chip,.tab,.more{min-height:44px}
+}
