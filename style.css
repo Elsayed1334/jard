@@ -220,3 +220,18 @@ img,video,iframe{max-width:100%}
 @media (max-width:640px){
   button,[role="button"],.btn,.chip,.tab,.more{min-height:44px}
 }
+
+/* ===== إعلانات: حاوية محدودة الارتفاع تمنع أي كريات ضخمة (طبقة العرض فقط) ===== */
+.adsx,.adsx-slot,[data-adsx-slot],[class*="ad-slot"],[class*="adslot"]{
+  position:relative!important;overflow:hidden!important;
+  max-height:100px!important;height:100px!important;min-height:0!important;
+  margin:10px auto!important;border-radius:12px!important;max-width:100%!important;
+}
+.adsx iframe,.adsx-slot iframe,[class*="ad-slot"] iframe,[class*="adslot"] iframe{
+  height:100px!important;max-height:100px!important;width:100%!important;max-width:100%!important;display:block!important;border:0
+}
+.adsx>*,.adsx-slot>*{max-height:100px!important;overflow:hidden!important}
+@media (max-width:640px){
+  .adsx,.adsx-slot,[data-adsx-slot],[class*="ad-slot"],[class*="adslot"]{max-height:90px!important;height:90px!important}
+  .adsx iframe,.adsx-slot iframe{height:90px!important;max-height:90px!important}
+}
