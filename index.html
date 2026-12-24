@@ -1,7 +1,96 @@
 <!doctype html>
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
-<link rel="stylesheet" href="https://elsayed1334.github.io/base.css?v=7">
+<style id="inline-css-base">
+/* شبكة إتقان — أساس الاستجابة للموبايل (ملف واحد لكل المواقع)
+   سطر واحد في كل موقع. لو حصلت مشكلة في موقع: امسح السطر من عنده بس.
+   لا يغيّر ألوان ولا خطوط الهوية — بس أحجام القراءة، أهداف اللمس، ومنع التمرير الأفقي. */
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+@media (max-width: 640px) {
+  /* 1) منع التمرير الأفقي */
+  html, body { max-width: 100%; overflow-x: hidden; }
+  body * { min-width: 0; }
+  img, video, iframe, embed, object, svg, canvas { max-width: 100% !important; height: auto; }
+  pre, code { max-width: 100%; overflow-x: auto; }
+
+  /* 2) الجداول: سكرول داخلي بدل ما تفيض الصفحة */
+  table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tbl, .table-wrap, .table-responsive { max-width: 100%; overflow-x: auto; }
+
+  /* 3) حد أدنى للخط: 12px للتفاصيل والشرائح، 15px للمتن */
+  p, li, dd, dt, td, th, blockquote, label, figcaption { font-size: max(15px, 1em) !important; }
+  small, time, cite, figcaption,
+  .small, .meta, .sub, .subtitle, .note, .hint, .date, .time, .tag, .tags, .chip, .chips,
+  .badge, .badges, .pill, .pills, .lvl, .label, .eyebrow, .crumb, .breadcrumb, .foot, footer,
+  .muted, .src, .source, .count, .stat, .stats,
+  [class*="badge"], [class*="tag"], [class*="chip"], [class*="pill"], [class*="meta"], [class*="sub-"],
+  [class*="author"], [class*="freq"], [class*="sat"], [class*="cover"], [class*="mark"], [class*="bcard"],
+  [class*="card-"], .b, .b * {
+    font-size: max(12px, 1em) !important;
+  }
+
+  /* 4) أهداف اللمس 44px */
+  a, button, [role="button"], input, select, textarea,
+  .btn, .btn-sm, .btn-mini, .mini, .icon-btn, .iconbtn, .tab, .chip, .pill, .toggle, .lang, .lang-btn {
+    min-height: 44px !important;
+    min-width: 44px !important;
+  }
+  /* روابط النص جوه الفقرات والقوائم مش أزرار: الارتفاع بس */
+  a:not([class]):not([role]), p a, li a, td a, .txt a, .desc a, .card p a { min-width: 0 !important; }
+
+  /* 5) الهيدرات والأشرطة: تلفّ ولا تفيض */
+  header, .header, .topbar, .top-bar, .site-header, .mihna-top, .hero, .toolbar, nav {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: wrap;
+  }
+  header > *, .header > *, .topbar > *, .site-header > * { max-width: 100%; }
+
+  /* 6) جولة ٢: حملة النص الصغير المتبقي (عناصر inline بدون كلاس + كلاسات المواقع) */
+  span, b, i, em, strong, small, cite, time, sup, sub, mark, abbr, code, kbd, s, u, q, dfn {
+    font-size: max(12px, 1em) !important;
+  }
+  .tsub, .nen, .lbl, .tpl, .tgroup, .plat, .cur, .brand-sub, .en, .ar, .origlbl,
+  .cnum, .lb, .empty, .themebtn, .langbtn, .no, .offi, .freq, .satname {
+    font-size: max(12px, 1em) !important;
+  }
+
+  /* 7) جولة ٢: أهداف اللمس — الحشو مش تكبير الخط */
+  a, button, [role="button"] { display: inline-flex; align-items: center; justify-content: center; }
+  a:not([class]), a.open, button.langbtn, button.tpl, button.btn, .themebtn {
+    min-height: 44px !important;
+    min-width: 44px !important;
+    padding-block: 8px;
+    padding-inline: 6px;
+  }
+  /* روابط النص جوه المتن: مساحة اللمس من السطر نفسه، مش بلوك ٤٤px */
+  p a, li a, td a, dd a, .prose a, .desc a, .txt a, .card p a, .hero p a {
+    min-height: 0 !important;
+    min-width: 0 !important;
+    padding-block: 0;
+    display: inline;
+  }
+}
+
+/* ===== إعلانات (نسخة نهائية 18 ديسمبر): مقاس الشبكة زي ما هو، متمركز، بدون قص ===== */
+html body .adsx,html body .adsx-slot,html body [data-adsx-slot],html body [class*="ad-slot"],html body [class*="adslot"]{
+  display:block!important;width:auto!important;max-width:100%!important;
+  height:auto!important;min-height:0!important;max-height:none!important;
+  margin:14px auto!important;padding:0!important;overflow:visible!important;
+  border-radius:14px;box-shadow:0 6px 18px rgba(15,42,29,.10);background:transparent;text-align:center;
+}
+html body .adsx iframe,html body .adsx-slot iframe,html body [data-adsx-slot] iframe,html body [class*="ad-slot"] iframe,html body [class*="adslot"] iframe{
+  max-width:100%!important;border:0!important;border-radius:12px!important;display:block!important;margin:0 auto!important;
+}
+html body .adsx img,html body .adsx-slot img,html body [data-adsx-slot] img{max-width:100%!important;height:auto!important;display:block!important;margin:0 auto!important;border-radius:12px!important}
+html body .adsx:empty,html body .adsx-slot:empty,html body [data-adsx-slot]:empty{display:none!important}
+body:has([data-adsx-slot="end-of-main"]) > .adsx[data-adsx-slot="before-main"],
+body:has([data-adsx-slot="end-of-main"]) > .adsx-top{display:none!important}
+#app:has(> .adsx-top),.app:has(> .adsx-top){display:flex!important;flex-direction:column!important}
+#app > .adsx-top,.app > .adsx-top,#app > .adsx[data-adsx-slot="before-main"],.app > .adsx[data-adsx-slot="before-main"]{order:9!important}
+</style>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>جرد — جرد المخزون والبضائع</title>
