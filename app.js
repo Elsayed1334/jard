@@ -624,8 +624,9 @@ function viewSession(sid, tab) {
     '<div class="muted" style="font-size:12.5px">' + (s.loc ? '📍 ' + esc(s.loc) + ' · ' : '') + fmtDate(s.date) + ' · ' + st.counted + "/" + st.total + ' ' + L("معدود", "counted") + '</div></div>' +
     '<span class="badge ' + (s.status === "open" ? "open" : "closed") + '">' + (s.status === "open" ? L("مفتوحة", "Open") : L("مغلقة", "Closed")) + '</span></div>' +
     '<div class="prog" style="margin-top:9px"><i style="width:' + st.pct + '%"></i></div>' +
-    '<div class="row" style="margin-top:9px"><button class="btn sm grow" id="sessXls">📊 ' + L("كشف الجرد Excel", "Count sheet Excel") + '</button>' +
-    '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("طباعة / PDF", "Print / PDF") + '</button></div></div>';
+    '<div class="row" style="margin-top:9px"><button class="btn sm grow" id="sessXls">📊 ' + L("كشف الجرد", "Count sheet") + '</button>' +
+    '<button class="btn sm grow" id="sessDiffXls">📉 ' + L("كشف الفروق", "Differences") + '</button>' +
+    '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("PDF", "PDF") + '</button></div></div>';
   var body = "";
   if (tab === "count") {
     body = '<div class="row" style="margin-bottom:10px"><button class="btn p grow" id="quickCount">🔢 ' + L("عدّ سريع", "Quick count") + '</button>' +
@@ -640,6 +641,7 @@ function viewSession(sid, tab) {
   app.innerHTML = head + seg + body;
   $$(".seg button").forEach(function (b) { b.onclick = function () { go("#/session/" + sid + "/" + b.getAttribute("data-t")); }; });
   $("#sessXls").onclick = function () { exportSessionXlsx(sid, "both"); };
+  $("#sessDiffXls").onclick = function () { exportDiffsXlsx(sid, ""); };
   $("#sessPdf").onclick = function () { printSession(sid, "both"); };
 
   if (tab === "count") {
@@ -825,7 +827,7 @@ function scanFlow(onCode) {
 }
 
 /* ================= diffs tab ================= */
-var diffFilter = "all";
+var diffFilter = "all", diffStore = "";
 function paintDiff(sid, box) {
   var s = sessById(sid), ls = linesOf(sid), st = sessStats(sid);
   var rows = ls.filter(function (l) {
@@ -835,33 +837,38 @@ function paintDiff(sid, box) {
     if (diffFilter === "match") return done && Math.abs(Number(l.qty) - Number(l.book)) <= 1e-9;
     return true;
   });
+  if (diffStore) rows = rows.filter(function (l) { return (l.loc || "") === diffStore; });
   rows.sort(function (a, b) { var da = a.qty == null ? 0 : Math.abs(num(a.qty) - num(a.book)) * num(a.cost); var db = b.qty == null ? 0 : Math.abs(num(b.qty) - num(b.book)) * num(b.cost); return db - da; });
   box.innerHTML =
     '<div class="grid3" style="margin-bottom:10px">' +
     '<div class="stat" style="box-shadow:none;padding:9px"><div class="k">' + L("عجز", "Shortage") + '</div><div class="v diff-neg" style="font-size:17px">' + fmt(st.shortage, 2) + '</div></div>' +
     '<div class="stat" style="box-shadow:none;padding:9px"><div class="k">' + L("زيادة", "Excess") + '</div><div class="v diff-pos" style="font-size:17px">' + fmt(st.excess, 2) + '</div></div>' +
     '<div class="stat" style="box-shadow:none;padding:9px"><div class="k">' + L("صافي", "Net") + '</div><div class="v" style="font-size:17px">' + fmt(st.net, 2) + '</div></div></div>' +
+    storeChips(diffStore).replace('id="storeChips"', 'id="diffChips"') +
     '<div class="chips">' +
     ["all", "diff", "left", "match"].map(function (f) {
       var lbl = { all: L("الكل", "All"), diff: L("فروقات", "Diffs"), left: L("لسه", "Not counted"), match: L("مطابق", "Matched") }[f];
       return '<button class="chip' + (diffFilter === f ? " on" : "") + '" data-f="' + f + '">' + lbl + '</button>';
     }).join("") + '</div>' +
-    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + L("الصنف", "Item") + '</th><th class="num">' + L("دفتري", "Book") + '</th><th class="num">' + L("معدود", "Counted") + '</th><th class="num">' + L("الفرق", "Diff") + '</th><th class="num">' + L("القيمة", "Value") + '</th></tr></thead><tbody>' +
+    '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + L("الصنف", "Item") + '</th><th>' + L("المخزن", "Warehouse") + '</th><th class="num">' + L("دفتري", "Book") + '</th><th class="num">' + L("معدود", "Counted") + '</th><th class="num">' + L("الفرق", "Diff") + '</th><th class="num">' + L("القيمة", "Value") + '</th></tr></thead><tbody>' +
     (rows.length ? rows.map(function (l) {
       var done = l.qty != null && l.qty !== "";
       var d = done ? num(l.qty) - num(l.book) : null;
       var val = d == null ? null : d * num(l.cost);
       return '<tr><td>' + esc(l.name) + (l.code ? ' <small dir="ltr">' + esc(l.code) + '</small>' : "") + '</td>' +
+        '<td>' + esc(l.loc || "—") + '</td>' +
         '<td class="num">' + nb(fmtQ(l.book)) + '</td>' +
         '<td class="num">' + (done ? nb(fmtQ(l.qty)) : "—") + '</td>' +
         '<td class="num ' + (d == null ? "" : (Math.abs(d) < 1e-9 ? "" : (d < 0 ? "diff-neg" : "diff-pos"))) + '">' + (d == null ? "—" : nb((d > 0 ? "+" : "") + fmtQ(d))) + '</td>' +
         '<td class="num ' + (val == null ? "" : (Math.abs(val) < 1e-9 ? "" : (val < 0 ? "diff-neg" : "diff-pos"))) + '">' + (val == null ? "—" : nb(fmt(val, 2))) + '</td></tr>';
-    }).join("") : '<tr><td colspan="5" class="center muted">' + L("مفيش صفوف في الفلتر ده", "No rows for this filter") + '</td></tr>') +
+    }).join("") : '<tr><td colspan="6" class="center muted">' + L("مفيش صفوف في الفلتر ده", "No rows for this filter") + '</td></tr>') +
     '</tbody></table></div>' +
     '<div class="row" style="margin-top:10px"><button class="btn sm grow" id="dXlsx">📊 Excel</button><button class="btn sm grow" id="dCsv">📄 CSV</button>' +
     '<button class="btn sm grow" id="dPdf">🖨️ PDF</button></div>';
-  $$(".chips .chip", box).forEach(function (c) { c.onclick = function () { diffFilter = c.getAttribute("data-f"); paintDiff(sid, box); }; });
-  $("#dXlsx", box).onclick = function () { exportSessionXlsx(sid, "diff"); };
+  $$(".chips .chip[data-f]", box).forEach(function (c) { c.onclick = function () { diffFilter = c.getAttribute("data-f"); paintDiff(sid, box); }; });
+  var dc = $("#diffChips", box);
+  if (dc) dc.onclick = function (e) { var b = e.target.closest("[data-st]"); if (!b) return; diffStore = b.getAttribute("data-st") || ""; paintDiff(sid, box); };
+  $("#dXlsx", box).onclick = function () { exportDiffsXlsx(sid, diffStore); };
   $("#dCsv", box).onclick = function () { exportSessionCsv(sid, "diff"); };
   $("#dPdf", box).onclick = function () { printSession(sid, "diff"); };
 }
@@ -1074,6 +1081,49 @@ function storeSummaryRows(sid) {
       var o = byLoc[k]; return [k, o.t, o.book, o.c, o.d, -o.short, o.exc];
     }));
 }
+/* ================= كشف الفروق ================= */
+function diffData(sid, store) {
+  return linesOf(sid).filter(function (l) {
+    var done = l.qty != null && l.qty !== "";
+    if (!done) return false;
+    if (store && (l.loc || "") !== store) return false;
+    return Math.abs(num(l.qty) - num(l.book)) > 1e-9;
+  }).map(function (l) {
+    var d = num(l.qty) - num(l.book);
+    return { loc: l.loc || L("بدون مخزن", "No warehouse"), code: l.code || "", name: l.name || "", unit: l.unit || "",
+      book: num(l.book), qty: num(l.qty), diff: d, cost: num(l.cost), val: d * num(l.cost), by: l.by || "", at: l.at || 0 };
+  }).sort(function (a, b) { return Math.abs(b.val) - Math.abs(a.val); });
+}
+function diffByStoreRows(sid, store) {
+  var map = {};
+  diffData(sid, store).forEach(function (r) {
+    var o = map[r.loc] || (map[r.loc] = { n: 0, short: 0, exc: 0 });
+    o.n++; if (r.val < 0) o.short += -r.val; else o.exc += r.val;
+  });
+  return [["المخزن", "عدد الفروقات", "قيمة العجز", "قيمة الزيادة", "الصافي"]]
+    .concat(Object.keys(map).sort(function (a, b) { return String(a).localeCompare(String(b), "ar"); }).map(function (k) {
+      var o = map[k]; return [k, o.n, -o.short, o.exc, o.exc - o.short];
+    }));
+}
+function diffSheets(sid, store) {
+  var rows = diffData(sid, store), short = 0, exc = 0;
+  rows.forEach(function (r) { if (r.val < 0) short += -r.val; else exc += r.val; });
+  var head = [["المخزن", "كود", "اسم الصنف", "وحدة", "الرصيد الدفتري", "الكمية المجرودة", "الفرق", "تكلفة الوحدة", "قيمة الفرق", "عدّه", "وقت العد"]];
+  var body = rows.map(function (r) {
+    return [r.loc, r.code, r.name, r.unit, r.book, r.qty, r.diff, r.cost, r.val, r.by, r.at ? fmtDT(r.at) : ""];
+  });
+  var s = sessById(sid);
+  var meta = [["الجلسة", s ? s.name : ""], ["المخزن", store || "كل المخازن"], ["التاريخ", s ? s.date : todayISO()],
+    ["عدد الفروقات", rows.length], ["قيمة العجز", -short], ["قيمة الزيادة", exc], ["صافي الفرق", exc - short]];
+  return [{ name: "كشف الفروق", rows: head.concat(body).concat([[""]]).concat(meta) },
+          { name: "الفروق حسب المخزن", rows: diffByStoreRows(sid, store) }];
+}
+function exportDiffsXlsx(sid, store) {
+  var bytes = SheetKit.xlsxBytes(diffSheets(sid, store));
+  download("jard-diffs-" + todayISO() + (store ? "-" + String(store).replace(/[^\w\u0600-\u06FF-]+/g, "_") : "") + ".xlsx",
+    new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  toast(L("اتصدّر كشف الفروق", "Difference sheet exported"), "ok");
+}
 function exportStoresXlsx(sid) {
   var bytes = SheetKit.xlsxBytes([{ name: "المخازن", rows: storeSummaryRows(sid) }]);
   download("jard-stores-" + todayISO() + ".xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -1164,7 +1214,7 @@ function viewReports(sid) {
     '<div class="kv"><span>' + L("صافي الفرق", "Net") + '</span><b>' + money(st.net) + '</b></div>' +
     '<div class="kv"><span>' + L("المخزن", "Warehouse") + '</span><b>' + esc(s.loc || L("كل المخازن", "All warehouses")) + '</b></div>' +
     '<div class="grid2" style="margin-top:12px"><button class="btn sm" id="rXlsx">📊 ' + L("كشف الجرد Excel", "Count sheet Excel") + '</button>' +
-    '<button class="btn sm" id="rCsv">📄 CSV ' + L("فروقات", "diffs") + '</button></div>' +
+    '<button class="btn sm" id="rDiffs">📉 ' + L("كشف الفروق Excel", "Differences Excel") + '</button></div>' +
     '<div class="grid2" style="margin-top:8px"><button class="btn p" id="rPdf">🖨️ ' + L("طباعة / حفظ PDF", "Print / save PDF") + '</button>' +
     '<button class="btn" id="rOpen">' + L("افتح الجلسة", "Open session") + '</button></div></div>' +
     '<div class="panel"><div class="panel-h"><h3>' + L("تقرير الأصناف", "Items report") + '</h3></div>' +
@@ -1178,7 +1228,7 @@ function viewReports(sid) {
     S.audit.slice(0, 4).map(function (a) { return '<div class="kv"><span>' + esc(actLabel(a.act)) + '</span><b>' + esc(a.who) + ' · ' + fmtDT(a.ts) + '</b></div>'; }).join("") + '</div>';
   $$("[data-rs]").forEach(function (c) { c.onclick = function () { viewReports(c.getAttribute("data-rs")); }; });
   $("#rXlsx").onclick = function () { exportSessionXlsx(sel, "both"); };
-  $("#rCsv").onclick = function () { exportSessionCsv(sel, "diff"); };
+  $("#rDiffs").onclick = function () { exportDiffsXlsx(sel, ""); };
   $("#rPdf").onclick = function () { printSession(sel, "both"); };
   $("#rOpen").onclick = function () { go("#/session/" + sel + "/diff"); };
   $("#iXlsx").onclick = function () { exportItemsXlsx(""); };
