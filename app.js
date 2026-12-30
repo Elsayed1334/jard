@@ -78,18 +78,28 @@ async function loadAll() {
   S.meta.upd = S.meta.upd || 0;
 }
 
-var saveTimer = null, pendingPush = false;
-function save(touch) {
-  if (touch !== false) S.meta.upd = nowMs();
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(function () {
-    idbSet("items", S.items); idbSet("sessions", S.sessions); idbSet("lines", S.lines); idbSet("audit", S.audit); idbSet("meta", S.meta);
-    if (pendingPush) { pendingPush = false; syncPush(); }
-  }, 120);
-}
-function saveNow() {
-  S.meta.upd = nowMs();
+var saveTimer = null, pendingPush = false, localDirty = false;
+function writeLocal() {
   return Promise.all([idbSet("items", S.items), idbSet("sessions", S.sessions), idbSet("lines", S.lines), idbSet("audit", S.audit), idbSet("meta", S.meta)]);
+}
+function flushPendingPush() {
+  if (pendingPush) { pendingPush = false; syncPush(); }
+}
+function save(touch) {
+  if (touch !== false) { S.meta.upd = nowMs(); localDirty = true; }
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () { saveTimer = null; writeLocal(); flushPendingPush(); }, 120);
+}
+/* حفظ فوري عند إخفاء الصفحة أو قفل التطبيق — مش بنستنى الـdebounce */
+function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer); saveTimer = null;
+  writeLocal(); flushPendingPush();
+}
+function saveNow(opts) {
+  S.meta.upd = nowMs();
+  if (!(opts && opts.merge)) localDirty = true;
+  return writeLocal();
 }
 
 /* ================= audit ================= */
@@ -100,7 +110,7 @@ function log(act, det) {
 function isAdmin() { return (S.meta.me.role || "admin") === "admin"; }
 
 /* ================= sync ================= */
-var syncState = { on: false, busy: false, last: 0, err: "" };
+var syncState = { on: false, busy: false, last: 0, err: "", tries: 0 };
 function snapshot() {
   return { v: 1, app: "jard", upd: S.meta.upd, items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit.slice(0, 600), meta: { cur: S.meta.cur, me: S.meta.me, seq: S.meta.seq } };
 }
@@ -125,31 +135,75 @@ function mergeSnap(remote) {
   if (remote.meta && remote.meta.cur && !S.meta.cur) S.meta.cur = remote.meta.cur;
   return changed;
 }
+/* قفل: مزامنة واحدة في المرة — مفيش سحب ورفع متداخلين */
+var syncChain = Promise.resolve();
+function withSyncLock(fn) {
+  var next = syncChain.then(function () { return fn(); }, function () { return fn(); });
+  syncChain = next.then(function () {}, function () {});
+  return next;
+}
+function syncPending() {
+  if (!window.JardAuth || !JardAuth.user) return false;
+  return !!localDirty;
+}
 async function syncPull(silent) {
   if (!window.JardAuth || !JardAuth.user) return 0;
-  try {
-    var r = await JardAuth.pull();
-    var n = mergeSnap(r);
-    if (n) { await saveNow(); }
-    syncState.on = true; syncState.last = nowMs(); syncState.err = "";
-    return n;
-  } catch (e) {
-    syncState.err = String(e.message || e);
-    if (!silent) toast(L("المزامنة مش متاحة دلوقتي — شغلك محفوظ على الجهاز", "Sync unavailable right now — your work is saved on this device"), "err");
-    return 0;
-  }
+  return withSyncLock(async function () {
+    try {
+      var r = await JardAuth.pull();
+      var n = mergeSnap(r);
+      if (n) { await saveNow({ merge: true }); }
+      syncState.on = true; syncState.last = nowMs(); syncState.err = "";
+      paintNet();
+      return n;
+    } catch (e) {
+      syncState.err = String(e.message || e);
+      if (!silent) toast(L("المزامنة مش متاحة دلوقتي — شغلك محفوظ على الجهاز", "Sync unavailable right now — your work is saved on this device"), "err");
+      paintNet();
+      return 0;
+    }
+  });
 }
-var syncPush = debounce(async function () {
-  if (!window.JardAuth || !JardAuth.user) return;
-  if (!navigator.onLine) return;
-  syncState.busy = true;
-  try {
-    var ok = await JardAuth.push(snapshot(), true);
-    syncState.on = !!ok; syncState.last = nowMs(); syncState.err = ok ? "" : "push";
-  } catch (e) { syncState.err = String(e.message || e); }
-  syncState.busy = false;
-  paintNet();
-}, 900);
+/* السحب أولًا ثم الدمج ثم الرفع — عشان مفيش جهاز يكتب فوق بيانات أحدث من جهاز تاني */
+async function doSync() {
+  if (!window.JardAuth || !JardAuth.user) return false;
+  if (!navigator.onLine) { paintNet(); return false; }
+  return withSyncLock(async function () {
+    syncState.busy = true; paintNet();
+    var ok = false;
+    try {
+      var remote, pulled = true;
+      try { remote = await JardAuth.pull(); }
+      catch (e) { pulled = false; syncState.err = String(e.message || e); }
+      if (!pulled) {
+        ok = false;                    /* مقدرناش نسحب: منرفعش أعمى فوق بيانات ممكن تكون أحدث */
+      } else {
+        var n = mergeSnap(remote);
+        if (n) { await saveNow({ merge: true }); }
+        var upAt = S.meta.upd || 0;
+        ok = await JardAuth.push(snapshot(), true);
+        if (ok) {
+          syncState.last = nowMs(); syncState.err = ""; syncState.tries = 0;
+          if ((S.meta.upd || 0) === upAt) localDirty = false;
+        } else { syncState.err = "push"; }
+      }
+    } catch (e) { syncState.err = String(e.message || e); ok = false; }
+    syncState.busy = false;
+    if (!ok) scheduleRetry();
+    paintNet();
+    return ok;
+  });
+}
+/* إعادة محاولة تلقائية بتباعد متزايد لحد دقيقتين */
+var retryTimer = null;
+function scheduleRetry() {
+  if (retryTimer) return;
+  syncState.tries = (syncState.tries || 0) + 1;
+  if (syncState.tries > 6) return;
+  var wait = Math.min(120000, 15000 * syncState.tries);
+  retryTimer = setTimeout(function () { retryTimer = null; if (navigator.onLine) doSync(); }, wait);
+}
+var syncPush = debounce(function () { doSync(); }, 900);
 
 /* ================= ui helpers ================= */
 function toast(msg, kind) {
@@ -254,16 +308,25 @@ function paintNet() {
   var u = window.JardAuth && JardAuth.user;
   if (!navigator.onLine) {
     bar.hidden = false; bar.className = "netbar";
-    bar.textContent = L("أوفلاين — كل الشغل بيتحفظ على الجهاز، وهيتزامن أول ما النت يرجع", "Offline — everything is saved on this device and syncs when you are back online");
+    bar.textContent = (window.JardAuth && JardAuth.user && localDirty)
+      ? L("أوفلاين — شغلك بيتحفظ على الجهاز، وفيه تعديلات مستنية الرفع أول ما النت يرجع", "Offline — your work is saved on this device; changes will upload when you are back online")
+      : L("أوفلاين — كل الشغل بيتحفظ على الجهاز، وهيتزامن أول ما النت يرجع", "Offline — everything is saved on this device and syncs when you are back online");
     return;
   }
   if (u && syncState.busy) { bar.hidden = false; bar.className = "netbar on"; bar.textContent = L("بيتم الحفظ على حسابك…", "Saving to your account…"); return; }
-  if (u && syncState.err) { bar.hidden = false; bar.className = "netbar"; bar.textContent = L("الحفظ السحابي مش متاح دلوقتي — شغلك محفوظ على الجهاز", "Cloud save unavailable — your work is saved on this device"); return; }
+  if (u && syncState.err) { bar.hidden = false; bar.className = "netbar"; bar.textContent = L("الحفظ السحابي مش متاح دلوقتي — شغلك محفوظ على الجهاز، وهنحاول تلقائي", "Cloud save unavailable — your work is saved on this device; retrying automatically"); return; }
+  if (u && localDirty) { bar.hidden = false; bar.className = "netbar"; bar.textContent = L("فيه تعديلات مستنية الرفع على حسابك…", "Changes waiting to be saved to your account…"); return; }
   if (u && syncState.last) { bar.hidden = false; bar.className = "netbar on"; bar.textContent = L("محفوظ على حسابك · آخر مزامنة ", "Saved to your account · last sync ") + fmtTime(syncState.last); return; }
   bar.hidden = true;
 }
-window.addEventListener("online", function () { paintNet(); syncPush(); });
+window.addEventListener("online", function () { paintNet(); doSync(); });
 window.addEventListener("offline", paintNet);
+document.addEventListener("visibilitychange", function () {
+  if (document.visibilityState === "hidden") { flushSave(); return; }
+  if (navigator.onLine && (syncState.err || localDirty)) doSync();
+});
+window.addEventListener("pagehide", flushSave);
+window.addEventListener("beforeunload", flushSave);
 
 /* ================= router ================= */
 var app = null;
@@ -1080,6 +1143,7 @@ function viewSettings() {
     '<div class="panel"><h3>' + L("النسخ الاحتياطي", "Backup") + '</h3>' +
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("نزّل نسخة من كل بياناتك (أصناف، جلسات، عدّيات، سجل) كملف واحد، أو استرجعها على جهاز تاني.", "Download everything (items, sessions, counts, log) as one file, or restore it on another device.") + '</div>' +
     '<div class="grid2"><button class="btn sm" id="bkDown">⬇️ ' + L("تنزيل نسخة", "Download") + '</button><button class="btn sm" id="bkUp">⬆️ ' + L("استرجاع", "Restore") + '</button></div>' +
+    '<div class="muted" style="font-size:12.5px;margin-top:8px;color:var(--bad)">' + L("وضع الضيف: مفيش نسخة سحابية — بياناتك على الجهاز ده بس. نزّل نسخة احتياطية بانتظام، ولو شلت التطبيق أو مسحت بياناته هتضيع.", "Guest mode: there is no cloud copy — your data is only on this device. Download a backup regularly; uninstalling the app or clearing its data loses everything.") + '</div>' +
     '<input type="file" id="bkFile" accept=".json" hidden></div>' +
     '<div class="panel"><h3>' + L("التطبيق", "App") + '</h3>' +
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("ثبّت جرد على الشاشة الرئيسية عشان يفتح بسرعة ويشتغل أوفلاين.", "Install JARD on your home screen so it opens fast and works offline.") + '</div>' +
@@ -1160,9 +1224,9 @@ function openAccount() {
       '</div>', { title: L("حسابك", "Your account") });
     $("#acSync", w).onclick = async function () {
       toast(L("بيزامن…", "Syncing…"));
-      var n = await syncPull(false);
-      await JardAuth.push(snapshot(), true);
-      paintNet(); toast(n ? L("اتحدّثت بيانات من حسابك", "Pulled updates from your account") : L("كله متزامن", "Everything is synced"), "ok");
+      var ok = await doSync();
+      paintNet();
+      toast(ok ? L("كله متزامن", "Everything is synced") : L("المزامنة مش متاحة دلوقتي — شغلك محفوظ على الجهاز", "Sync unavailable right now — your work is saved on this device"), ok ? "ok" : "err");
     };
     $("#acOut", w).onclick = function () { JardAuth.signOut(); log("account.out", ""); closeSheet(); toast(L("خرجت", "Signed out"), "ok"); paintAuth(); paintNet(); };
     return;
@@ -1199,8 +1263,7 @@ function openAccount() {
     closeSheet(); paintAuth();
     toast(L("اتصلت — بيتم جلب بيانات حسابك…", "Signed in — pulling your data…"), "ok");
     log("account.in", (JardAuth.user && JardAuth.user.email) || "");
-    await syncPull(true);
-    await JardAuth.push(snapshot(), true);
+    await doSync();
     paintNet(); route();
   }
   $("#acIn", w2).onclick = async function () {
