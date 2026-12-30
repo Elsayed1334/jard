@@ -407,6 +407,7 @@ function route() {
   if (v === "audit") return viewAudit();
   if (v === "settings") return viewSettings();
   if (v === "stores") return viewStores();
+  if (v === "store") return viewStore(decodeURIComponent(p.slice(1).join("/")));
   if (v === "about") return viewAbout();
   return viewHome();
 }
@@ -1199,6 +1200,14 @@ function exportDiffsXlsx(sid, store) {
   toast(L("اتصدّر كشف الفروق", "Difference sheet exported"), "ok");
 }
 /* ملف إكسل لكل مخزن لوحده: أصنافه وكمياته وفروقه */
+function latestSessionForStore(name) {
+  var list = S.sessions.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  for (var i = 0; i < list.length; i++) {
+    var ls = linesOf(list[i].id);
+    for (var j = 0; j < ls.length; j++) if ((ls[j].loc || "") === name) return list[i].id;
+  }
+  return "";
+}
 function storeFileRows(sid, store) {
   var s = sid ? sessById(sid) : null;
   var head = [["المخزن", store], ["الجلسة", s ? s.name : "أرصدة الأصناف"], ["التاريخ", s ? s.date : todayISO()], [""]];
@@ -1440,20 +1449,60 @@ function viewStores() {
   $("#whPerStore").onclick = function () { exportPerStoreXlsx(""); };
   $("#whCsv").onclick = function () { download("jard-stores-" + todayISO() + ".csv", new Blob([SheetKit.toCsv(storeSummaryRows(""))], { type: "text/csv;charset=utf-8" })); };
   $$("[data-wh]").forEach(function (r) {
-    r.onclick = async function () {
-      var name = r.getAttribute("data-wh");
-      var pick = await askText(L("اسم المخزن", "Warehouse name"), name, L("حفظ", "Save"),
-        L("غيّر الاسم واحفظ. لو مسحت الاسم، المخزن بيتشال من القائمة وأصنافه تبقى بدون مخزن.", "Change the name and save. Clearing the name removes it from the list and leaves its items with no warehouse."));
-      if (pick === null) return;
-      pick = String(pick).trim();
-      if (!pick) {
-        if (await confirmBox(L("تشيل المخزن «" + name + "» من القائمة؟ أصنافه هتفضل زي ما هي بدون مخزن.", "Remove warehouse \"" + name + "\"? Its items stay, with no warehouse."), L("شيل", "Remove"))) {
-          delStore(name); log("store.del", name);
-        }
-      } else if (pick !== name) { renameStore(name, pick); log("store.rename", name + " → " + pick); }
-      viewStores();
-    };
+    r.onclick = function () { go("#/store/" + encodeURIComponent(r.getAttribute("data-wh"))); };
   });
+}
+function viewStore(name) {
+  var items = liveItems().filter(function (i) { return (i.loc || "") === name; });
+  var value = items.reduce(function (a, i) { return a + (Number(i.bookQty) || 0) * (Number(i.cost) || 0); }, 0);
+  var sid = latestSessionForStore(name);
+  var st = sid ? sessStats(sid) : null;
+  var ses = sid ? sessById(sid) : null;
+  var html = '<div class="spread" style="margin-bottom:10px"><h1 style="margin:0">📍 ' + esc(name) + '</h1><button class="linkbtn" id="swBack">← ' + L("رجوع", "Back") + '</button></div>' +
+    '<div class="panel"><div class="grid2">' +
+    '<div class="stat" style="box-shadow:none"><div class="k">' + L("أصناف", "Items") + '</div><div class="v">' + fmt(items.length, 0) + '</div></div>' +
+    '<div class="stat" style="box-shadow:none"><div class="k">' + L("قيمة الرصيد", "Book value") + '</div><div class="v" style="font-size:17px">' + money(value) + '</div></div></div>' +
+    (ses ? '<div class="muted" style="font-size:12.5px;margin-top:6px">' + L("آخر جلسة للمخزن ده: ", "Latest session for this warehouse: ") + esc(ses.name) + ' · ' + fmtDate(ses.date) + (st ? ' · ' + st.counted + '/' + st.total + ' ' + L("معدود", "counted") : '') + '</div>'
+      : '<div class="muted" style="font-size:12.5px;margin-top:6px">' + L("مفيش جلسة جرد على المخزن ده لسه — التصدير هيطلع الأرصدة الدفترية بس.", "No count session for this warehouse yet — the export will contain book balances only.") + '</div>') +
+    '<div class="stack" style="margin-top:12px">' +
+    '<button class="btn p block" id="swItems">📦 ' + L("تصدير أصناف المخزن (Excel)", "Export this warehouse items (Excel)") + '</button>' +
+    '<button class="btn block" id="swDiffs"' + (sid ? '' : ' disabled style="opacity:.5"') + '>📉 ' + L("تصدير فروق المخزن (Excel)", "Export this warehouse differences (Excel)") + '</button>' +
+    '</div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn sm grow" id="swRename">✏️ ' + L("تعديل الاسم", "Rename") + '</button>' +
+    '<button class="btn sm grow danger" id="swDel">🗑️ ' + L("شيل المخزن", "Remove") + '</button></div></div>' +
+    '<div class="panel"><div class="panel-h"><h3>' + L("أصناف المخزن", "Warehouse items") + '</h3></div>' +
+    (items.length ? '<div class="list">' + items.slice(0, 300).map(function (i) {
+      return '<div class="item-row" data-si="' + i.id + '"><div class="main"><div class="nm">' + esc(i.name || "—") + '</div>' +
+        '<div class="sub"><span dir="ltr">' + esc(i.code || "") + '</span></div></div><div class="qty">' + fmtQ(i.bookQty) + '<small>' + esc(i.unit || "") + '</small></div></div>';
+    }).join("") + '</div>' : '<div class="empty"><p>' + L("مفيش أصناف في المخزن ده", "No items in this warehouse") + '</p></div>') +
+    '</div>';
+  app.innerHTML = html;
+  $("#swBack").onclick = function () { go("#/stores"); };
+  $("#swItems").onclick = function () {
+    var rows = storeFileRows(sid, name);
+    var bytes = SheetKit.xlsxBytes([{ name: String(name).slice(0, 28) || "store", rows: rows }]);
+    download("jard-" + String(name).replace(/[^\w\u0600-\u06FF-]+/g, "_") + "-" + todayISO() + ".xlsx",
+      new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    toast(L("اتصدّرت أصناف المخزن", "Warehouse items exported"), "ok");
+  };
+  $("#swDiffs").onclick = function () {
+    if (!sid) { toast(L("مفيش جلسة جرد على المخزن ده لسه", "No count session for this warehouse yet"), "err"); return; }
+    exportDiffsXlsx(sid, name);
+  };
+  $("#swRename").onclick = async function () {
+    var pick = await askText(L("اسم المخزن", "Warehouse name"), name, L("حفظ", "Save"),
+      L("غيّر الاسم واحفظ. لو مسحت الاسم، المخزن بيتشال من القائمة وأصنافه تبقى بدون مخزن.", "Change the name and save. Clearing the name removes it from the list and leaves its items with no warehouse."));
+    if (pick === null) return;
+    pick = String(pick).trim();
+    if (!pick) { toast(L("اكتب اسم المخزن الأول", "Type the warehouse name first"), "err"); return; }
+    if (pick !== name) { renameStore(name, pick); log("store.rename", name + " → " + pick); }
+    go("#/store/" + encodeURIComponent(pick));
+  };
+  $("#swDel").onclick = async function () {
+    if (!(await confirmBox(L("تشيل المخزن «" + name + "» من القائمة؟ أصنافه هتفضل زي ما هي بدون مخزن.", "Remove warehouse \"" + name + "\"? Its items stay, with no warehouse."), L("شيل", "Remove")))) return;
+    delStore(name); log("store.del", name); toast(L("اتشال المخزن", "Warehouse removed"), "ok"); go("#/stores");
+  };
+  $$("[data-si]").forEach(function (r) { r.onclick = function () { openItemForm(itemById(r.getAttribute("data-si"))); }; });
 }
 function linkRow(ic, label, href) {
   return '<div class="item-row" data-href="' + href + '"><span style="font-size:19px">' + ic + '</span><div class="main"><div class="nm">' + label + '</div></div><span class="muted">›</span></div>';
