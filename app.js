@@ -626,7 +626,8 @@ function viewSession(sid, tab) {
     '<div class="prog" style="margin-top:9px"><i style="width:' + st.pct + '%"></i></div>' +
     '<div class="row" style="margin-top:9px"><button class="btn sm grow" id="sessXls">📊 ' + L("كشف الجرد", "Count sheet") + '</button>' +
     '<button class="btn sm grow" id="sessDiffXls">📉 ' + L("كشف الفروق", "Differences") + '</button>' +
-    '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("PDF", "PDF") + '</button></div></div>';
+    '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("PDF", "PDF") + '</button></div>' +
+    '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="sessPerStore">📦 ' + L("ملف إكسل لكل مخزن", "One Excel file per warehouse") + '</button></div></div>';
   var body = "";
   if (tab === "count") {
     body = '<div class="row" style="margin-bottom:10px"><button class="btn p grow" id="quickCount">🔢 ' + L("عدّ سريع", "Quick count") + '</button>' +
@@ -642,6 +643,7 @@ function viewSession(sid, tab) {
   $$(".seg button").forEach(function (b) { b.onclick = function () { go("#/session/" + sid + "/" + b.getAttribute("data-t")); }; });
   $("#sessXls").onclick = function () { exportSessionXlsx(sid, "both"); };
   $("#sessDiffXls").onclick = function () { exportDiffsXlsx(sid, ""); };
+  $("#sessPerStore").onclick = function () { exportPerStoreXlsx(sid); };
   $("#sessPdf").onclick = function () { printSession(sid, "both"); };
 
   if (tab === "count") {
@@ -1124,6 +1126,48 @@ function exportDiffsXlsx(sid, store) {
     new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   toast(L("اتصدّر كشف الفروق", "Difference sheet exported"), "ok");
 }
+/* ملف إكسل لكل مخزن لوحده: أصنافه وكمياته وفروقه */
+function storeFileRows(sid, store) {
+  var s = sid ? sessById(sid) : null;
+  var head = [["المخزن", store], ["الجلسة", s ? s.name : "أرصدة الأصناف"], ["التاريخ", s ? s.date : todayISO()], [""]];
+  var cols = [["كود", "اسم الصنف", "وحدة", "الرصيد الدفتري", "الكمية المجرودة", "الفرق", "تكلفة الوحدة", "قيمة الفرق"]];
+  var body = [];
+  if (sid) {
+    linesOf(sid).filter(function (l) { return (l.loc || "") === store; })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ar"); })
+      .forEach(function (l) {
+        var done = l.qty != null && l.qty !== "";
+        var d = done ? num(l.qty) - num(l.book) : "";
+        body.push([l.code || "", l.name || "", l.unit || "", num(l.book), done ? num(l.qty) : "", d, num(l.cost), done ? d * num(l.cost) : ""]);
+      });
+  } else {
+    liveItems().filter(function (i) { return (i.loc || "") === store; })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ar"); })
+      .forEach(function (i) {
+        body.push([i.code || "", i.name || "", i.unit || "", Number(i.bookQty) || 0, "", "", Number(i.cost) || 0, ""]);
+      });
+  }
+  return head.concat(cols).concat(body);
+}
+function storeFileList(sid) {
+  var names = {};
+  if (sid) linesOf(sid).forEach(function (l) { names[l.loc || L("بدون مخزن", "No warehouse")] = 1; });
+  else liveItems().forEach(function (i) { names[i.loc || L("بدون مخزن", "No warehouse")] = 1; });
+  return Object.keys(names).sort(function (a, b) { return String(a).localeCompare(String(b), "ar"); });
+}
+function exportPerStoreXlsx(sid) {
+  var list = storeFileList(sid);
+  if (!list.length) { toast(L("مفيش مخازن تتصدّر", "No warehouses to export"), "err"); return; }
+  list.forEach(function (n, i) {
+    setTimeout(function () {
+      var rows = storeFileRows(sid, n);
+      var bytes = SheetKit.xlsxBytes([{ name: String(n).slice(0, 28) || "store", rows: rows }]);
+      download("jard-" + String(n).replace(/[^\w\u0600-\u06FF-]+/g, "_") + "-" + todayISO() + ".xlsx",
+        new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    }, i * 600);
+  });
+  toast(L("بيتصدّر ملف لكل مخزن: ", "Exporting one file per warehouse: ") + list.length + " " + L("ملف", "files"), "ok");
+}
 function exportStoresXlsx(sid) {
   var bytes = SheetKit.xlsxBytes([{ name: "المخازن", rows: storeSummaryRows(sid) }]);
   download("jard-stores-" + todayISO() + ".xlsx", new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -1309,7 +1353,8 @@ function viewStores() {
       : '<div class="empty"><div class="big">🏬</div><p>' + L("مفيش مخازن لسه. ضيف مخزن، وبعدها اختاره في الصنف وفي جلسة الجرد.", "No warehouses yet. Add one, then pick it on an item and in a count session.") + '</p></div>') +
     '<div class="muted" style="font-size:12.5px;margin-top:10px">' + L("كل صنف بيتسجل على مخزن، وجلسة الجرد بتتقفل على مخزن واحد أو على الكل. تقدر تغيّر اسم المخزن من هنا وبيتغير في الأصناف والجلسات كلها.", "Each item belongs to a warehouse, and a count session can cover one warehouse or all. Renaming here updates items and sessions too.") + '</div></div>' +
     '<div class="panel"><div class="panel-h"><h3>' + L("كشف المخازن", "Warehouse sheet") + '</h3></div>' +
-    '<div class="grid2"><button class="btn sm" id="whXls">📊 Excel</button><button class="btn sm" id="whCsv">📄 CSV</button></div></div>';
+    '<div class="grid2"><button class="btn sm" id="whXls">📊 ملخص Excel</button><button class="btn sm" id="whCsv">📄 CSV</button></div>' +
+    '<div style="margin-top:8px"><button class="btn sm block" id="whPerStore">📦 ' + L("ملف إكسل لكل مخزن", "One Excel file per warehouse") + '</button></div></div>';
   app.innerHTML = html;
   $("#stBack").onclick = function () { go("#/more"); };
   $("#whAdd").onclick = async function () {
@@ -1318,6 +1363,7 @@ function viewStores() {
     viewStores();
   };
   $("#whXls").onclick = function () { exportStoresXlsx(""); };
+  $("#whPerStore").onclick = function () { exportPerStoreXlsx(""); };
   $("#whCsv").onclick = function () { download("jard-stores-" + todayISO() + ".csv", new Blob([SheetKit.toCsv(storeSummaryRows(""))], { type: "text/csv;charset=utf-8" })); };
   $$("[data-wh]").forEach(function (r) {
     r.onclick = async function () {
