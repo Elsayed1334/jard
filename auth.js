@@ -112,9 +112,54 @@
   }
 
   /* جوجل: نفس مسار الشبكة (OAuth redirect → id_token في الهاش) */
+  /* صفحة الرجوع للتطبيق: بتظهر في المتصفح الخارجي بعد الدخول */
+  function appReturnPage(gid, nc, err) {
+    var EN = document.documentElement.lang === 'en';
+    var link = gid ? ('jardapp://auth#id_token=' + encodeURIComponent(gid) + '&nonce=' + encodeURIComponent(nc || '')) : '';
+    var t = EN ? 'Signed in - go back to Jard' : 'تم تسجيل الدخول — ارجع لتطبيق جرد';
+    var h = EN ? 'Tap the button to return to the app. Your account is ready there.' : 'اضغط الزرار ترجع للتطبيق، وحسابك هيكون جاهز جواه.';
+    var b = EN ? 'Back to the app' : 'ارجع لتطبيق جرد';
+    var e1 = EN ? 'Google sign-in did not complete. Close this page and try again.' : 'الدخول بجوجل مكملش. اقفل الصفحة وجرب تاني.';
+    document.title = t;
+    document.body.innerHTML = '<div style="max-width:420px;margin:12vh auto;padding:0 22px;text-align:center;font-family:system-ui,-apple-system,Segoe UI,Tahoma,sans-serif">' +
+      '<div style="font-size:44px;margin-bottom:14px">' + (gid ? '✅' : '⚠️') + '</div>' +
+      '<h1 style="font-size:20px;color:#0B1F3A;margin:0 0 10px">' + (gid ? t : (EN ? 'Sign-in not completed' : 'الدخول مكتملش')) + '</h1>' +
+      '<p style="color:#5B6B7C;font-size:15px;line-height:1.6;margin:0 0 22px">' + (gid ? h : e1) + '</p>' +
+      (gid ? '<a href="' + link + '" style="display:block;padding:15px 20px;border-radius:14px;background:#14B8A6;color:#fff;font-weight:800;text-decoration:none;font-size:16px">' + b + '</a>' : '') +
+      '</div>';
+    if (gid) { try { setTimeout(function () { location.href = link; }, 700); } catch (e) {} }
+  }
+
+  /* التطبيق بينده الدالة دي بعد ما يستقبل الـid_token من الـdeep link */
+  g.__jardAppSignIn = function (gid, nc) {
+    try {
+      if (!gid) return;
+      var want = sessionStorage.getItem('jard-gnonce');
+      if (want && nc && want !== nc) return;
+      var pl = JSON.parse(atob(gid.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (want && pl.nonce && pl.nonce !== want) { g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: 'NONCE' } })); return; }
+      sessionStorage.removeItem('jard-gnonce');
+      idt('accounts:signInWithIdp', {
+        postBody: 'id_token=' + encodeURIComponent(gid) + '&providerId=google.com',
+        requestUri: location.origin + '/', returnSecureToken: true
+      }).then(function (j) {
+        A = null; setAuth(j); A.ver = true; A.name = pl.name || ''; persist(); emit();
+        g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: true } }));
+      }).catch(function (e) {
+        g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: (e && e.message) || 'ERR' } }));
+      });
+    } catch (e) {}
+  };
+
   (function googleReturn() {
     try {
       var h = new URLSearchParams(location.hash.slice(1)), gid = h.get('id_token');
+      var st = h.get('state') || '';
+      if (st.indexOf('app.') === 0) {
+        history.replaceState(null, '', location.pathname + location.search);
+        appReturnPage(gid, st.slice(4), h.get('error'));
+        return;
+      }
       if (!gid) { if (h.get('error')) history.replaceState(null, '', location.pathname + location.search); return; }
       history.replaceState(null, '', location.pathname + location.search);
       var pl = JSON.parse(atob(gid.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
@@ -147,9 +192,14 @@
     google() {
       var nc = Math.random().toString(36).slice(2) + Date.now().toString(36);
       sessionStorage.setItem('jard-gnonce', nc);
-      location.href = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=270743202291-s9aovkdugp269eb92dg2fdu6j9pg4rki.apps.googleusercontent.com' +
+      var url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=270743202291-s9aovkdugp269eb92dg2fdu6j9pg4rki.apps.googleusercontent.com' +
         '&redirect_uri=' + encodeURIComponent(location.origin + location.pathname.replace(/index\.html$/, '')) +
         '&response_type=id_token&scope=openid%20email%20profile&nonce=' + nc + '&prompt=select_account';
+      /* جوه تطبيق الأندرويد: جوجل بترفض OAuth جوه WebView — بنفتحه في المتصفح ونرجع بالـdeep link */
+      if (g.JardApp && typeof g.JardApp.openGoogle === 'function') {
+        try { g.JardApp.openGoogle(url + '&state=' + encodeURIComponent('app.' + nc)); return; } catch (e) {}
+      }
+      location.href = url;
     },
     async reset(email) { await idt('accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email: email }); },
     signOut() { A = null; persist(); emit(); },

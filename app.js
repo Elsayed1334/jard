@@ -1175,9 +1175,25 @@ function openAccount() {
     '<div class="row"><button class="btn grow p" id="acIn">' + L("دخول", "Sign in") + '</button>' +
     '<button class="btn grow" id="acUp">' + L("حساب جديد", "Create account") + '</button></div>' +
     '<button class="btn g block" id="acGoogle" style="background:#fff;color:#0B1F3A;border-color:#DFE7EF">G  ' + L("الدخول بحساب Google", "Continue with Google") + '</button>' +
+    '<div class="muted" id="acNote" style="font-size:12px;margin:-4px 0 2px"></div>' +
     '<button class="linkbtn" id="acReset">' + L("نسيت كلمة السر؟", "Forgot password?") + '</button>' +
     '<div id="acMsg" class="muted" style="font-size:12.5px"></div></div>', { title: L("الحساب", "Account") });
   function say(t, ok) { var m = $("#acMsg", w2); m.textContent = t; m.style.color = ok ? "var(--teal-d)" : "var(--bad)"; }
+  (function appGoogleNote() {
+    var bridge = !!(window.JardApp && typeof window.JardApp.openGoogle === "function");
+    var inApp = /JardApp/i.test(navigator.userAgent);
+    var note = $("#acNote", w2), gb = $("#acGoogle", w2);
+    if (bridge) {
+      note.textContent = L("جوجل هيفتح في المتصفح ويرجع للتطبيق تلقائيًا.", "Google opens in your browser and comes back to the app.");
+    } else if (inApp) {
+      if (gb) gb.style.display = "none";
+      note.textContent = L("سجّل بالإيميل، أو افتح الموقع في المتصفح للدخول بجوجل.", "Sign in with email, or open the site in your browser to use Google.");
+    }
+  })();
+  document.addEventListener("jard-app-signin", function (ev) {
+    var d = ev.detail || {};
+    if (d.ok) { afterAuth(); } else { say(JardAuth.msg(d.code || "ERR")); }
+  });
   function creds() { return { email: $("#acEmail", w2).value.trim(), pass: $("#acPass", w2).value, name: $("#acName", w2).value.trim() }; }
   async function afterAuth() {
     closeSheet(); paintAuth();
