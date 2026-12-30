@@ -769,15 +769,15 @@ function viewCount(sid, iid) {
     '<div class="qty-display"><input id="qty" inputmode="decimal" value="' + esc(cnt.buf) + '" placeholder="0" aria-label="quantity"><span class="u">' + esc(l.unit || "") + '</span></div>' +
     '<div class="diff-line"><span>' + L("الرصيد الدفتري", "Book qty") + '</span><b class="mono">' + fmtQ(l.book) + '</b></div>' +
     '<div class="diff-line"><span>' + L("الفرق", "Difference") + '</span><b class="mono" id="diffNow">—</b></div>' +
-    '<div class="quick"><button data-add="1">+1</button><button data-add="5">+5</button><button data-add="10">+10</button><button data-add="0" id="clr">' + L("تفريغ", "Clear") + '</button></div>' +
+    '<div class="quick"><button data-add="1">+1</button><button data-add="5">+5</button><button data-add="10">+10</button><button data-add="0" id="clr">' + L("تفريغ", "Clear") + '</button>' +
+    '<button id="calcBtn" class="calcq" title="' + L("آلة حاسبة", "Calculator") + '">🧮</button></div>' +
     '<div class="keypad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<button data-k="' + n + '">' + n + '</button>'; }).join("") +
     '<button class="fn" data-k=".">.</button><button data-k="0">0</button><button class="fn" data-k="del">⌫</button></div>' +
     '<div class="row" style="margin-top:10px"><button class="btn grow" id="skip">' + L("تخطي", "Skip") + '</button>' +
     '<button class="btn p grow" id="save" style="flex:2">' + L("حفظ والتالي →", "Save & next →") + '</button></div>' +
     '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="scanHere">📷 ' + L("مسح باركود", "Scan barcode") + '</button>' +
     '<button class="btn sm grow" id="prev">' + L("‹ السابق", "‹ Prev") + '</button></div>' +
-    '</div>' +
-    '<button class="calc-fab" id="calcFab" aria-label="' + L("آلة حاسبة", "Calculator") + '" title="' + L("آلة حاسبة", "Calculator") + '">🧮</button>';
+    '</div>';
 
   var inp = $("#qty");
   function paintDiff() {
@@ -814,7 +814,7 @@ function viewCount(sid, iid) {
   $("#prev").onclick = function () { var p = ls[Math.max(0, idx - 1)]; go("#/count/" + sid + "/" + p.iid); };
   $("#skip").onclick = function () { var n = ls[Math.min(ls.length - 1, idx + 1)]; go("#/count/" + sid + "/" + n.iid); };
   $("#save").onclick = saveAndNext;
-  $("#calcFab").onclick = function () {
+  $("#calcBtn").onclick = function () {
     openCalc(function (n) { inp.value = String(n); paintDiff(); });
   };
   $("#scanHere").onclick = function () {
