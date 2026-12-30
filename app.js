@@ -516,7 +516,7 @@ function paintItems() {
 }
 function openItemForm(it) {
   if (!isAdmin() && it) { toast(L("المراجع مش بيعدّل الأصناف", "Reviewers cannot edit items"), "err"); return; }
-  var isNew = !it;
+  var isNew = !(it && it.id);
   var v = it || { code: "", name: "", barcode: "", unit: L("قطعة", "pc"), bookQty: 0, cost: 0, loc: "" };
   var w = sheet(
     '<div class="stack">' +
@@ -556,7 +556,7 @@ function openItemForm(it) {
       toast(L("الكود ده مستخدم لصنف تاني", "That code is used by another item"), "err"); return;
     }
     var loc = $("#f_loc", w).value;
-    upsertItem({ id: it && it.id, code: code, name: name, barcode: $("#f_bc", w).value, unit: $("#f_unit", w).value, bookQty: $("#f_book", w).value, cost: $("#f_cost", w).value, loc: loc });
+    upsertItem({ id: it && it.id ? it.id : null, code: code, name: name, barcode: $("#f_bc", w).value, unit: $("#f_unit", w).value, bookQty: $("#f_book", w).value, cost: $("#f_cost", w).value, loc: loc });
     log(isNew ? "item.add" : "item.edit", name + (code ? " · " + code : ""));
     closeSheet(); toast(L("اتحفظ", "Saved"), "ok");
     if (location.hash.indexOf("#/items") === 0) paintItems(); else route();
