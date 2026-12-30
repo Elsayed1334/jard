@@ -687,6 +687,61 @@ function viewSession(sid, tab) {
   }
 }
 
+/* ================= آلة حاسبة ================= */
+function openCalc(onUse) {
+  var st = { acc: 0, cur: "0", op: null, fresh: true, done: false };
+  function show(v) { return String(v).replace(".", "."); }
+  function disp() { var d = $("#cDisp"); if (d) d.textContent = st.cur; }
+  function calc(a, b, op) {
+    if (op === "+") return a + b;
+    if (op === "−") return a - b;
+    if (op === "×") return a * b;
+    if (op === "÷") return b === 0 ? 0 : a / b;
+    return b;
+  }
+  function press(k) {
+    if (k === "C") { st.acc = 0; st.cur = "0"; st.op = null; st.fresh = true; st.done = false; return disp(); }
+    if (k === "⌫") { st.cur = st.cur.length > 1 ? st.cur.slice(0, -1) : "0"; return disp(); }
+    if (k === "%") { st.cur = String((parseFloat(st.cur) || 0) / 100); st.fresh = true; return disp(); }
+    if (k === "+" || k === "−" || k === "×" || k === "÷") {
+      if (st.op && !st.fresh) { st.acc = calc(st.acc, parseFloat(st.cur) || 0, st.op); st.cur = String(st.acc); }
+      else st.acc = parseFloat(st.cur) || 0;
+      st.op = k; st.fresh = true; st.done = false;
+      return disp();
+    }
+    if (k === "=") {
+      if (st.op) { st.acc = calc(st.acc, parseFloat(st.cur) || 0, st.op); st.cur = String(Math.round(st.acc * 1000) / 1000); st.op = null; }
+      st.fresh = true; st.done = true;
+      return disp();
+    }
+    if (k === ".") { if (st.cur.indexOf(".") < 0) st.cur = (st.fresh || st.cur === "0" ? "0" : st.cur) + "."; st.fresh = false; return disp(); }
+    /* رقم */
+    if (st.fresh || st.cur === "0") { st.cur = k; st.fresh = false; }
+    else st.cur = (st.cur.length < 12 ? st.cur + k : st.cur);
+    st.done = false;
+    disp();
+  }
+  var keys = [["C", "fn"], ["⌫", "fn"], ["%", "op"], ["÷", "op"],
+    ["7", ""], ["8", ""], ["9", ""], ["×", "op"],
+    ["4", ""], ["5", ""], ["6", ""], ["−", "op"],
+    ["1", ""], ["2", ""], ["3", ""], ["+", "op"],
+    ["0", "w2"], [".", ""], ["=", "eq"]];
+  var w = sheet('<div class="stack">' +
+    '<div class="calc-disp" id="cDisp">0</div>' +
+    '<div class="calc-grid">' + keys.map(function (k) {
+      return '<button class="' + k[1] + '" data-ck="' + esc(k[0]) + '">' + esc(k[0]) + '</button>';
+    }).join("") + '</div>' +
+    '<button class="btn p block" id="cUse">✅ ' + L("استخدم الرقم في الكمية", "Use this number") + '</button>' +
+    '<div class="muted" style="font-size:12px;text-align:center">' + L("مثال: ٣ كراتين × ٢٤ = ٧٢", "e.g. 3 boxes × 24 = 72") + '</div>' +
+    '</div>', { title: L("آلة حاسبة", "Calculator") });
+  $$("[data-ck]", w).forEach(function (b) { b.onclick = function () { press(b.getAttribute("data-ck")); }; });
+  $("#cUse", w).onclick = function () {
+    var v = Math.round((parseFloat(st.cur) || 0) * 1000) / 1000;
+    closeSheet();
+    if (typeof onUse === "function") onUse(v);
+  };
+}
+
 /* ================= counting screen ================= */
 var cnt = { sid: "", iid: "", buf: "" };
 function viewCount(sid, iid) {
@@ -721,7 +776,8 @@ function viewCount(sid, iid) {
     '<button class="btn p grow" id="save" style="flex:2">' + L("حفظ والتالي →", "Save & next →") + '</button></div>' +
     '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="scanHere">📷 ' + L("مسح باركود", "Scan barcode") + '</button>' +
     '<button class="btn sm grow" id="prev">' + L("‹ السابق", "‹ Prev") + '</button></div>' +
-    '</div>';
+    '</div>' +
+    '<button class="calc-fab" id="calcFab" aria-label="' + L("آلة حاسبة", "Calculator") + '" title="' + L("آلة حاسبة", "Calculator") + '">🧮</button>';
 
   var inp = $("#qty");
   function paintDiff() {
@@ -758,6 +814,9 @@ function viewCount(sid, iid) {
   $("#prev").onclick = function () { var p = ls[Math.max(0, idx - 1)]; go("#/count/" + sid + "/" + p.iid); };
   $("#skip").onclick = function () { var n = ls[Math.min(ls.length - 1, idx + 1)]; go("#/count/" + sid + "/" + n.iid); };
   $("#save").onclick = saveAndNext;
+  $("#calcFab").onclick = function () {
+    openCalc(function (n) { inp.value = String(n); paintDiff(); });
+  };
   $("#scanHere").onclick = function () {
     scanFlow(function (code) {
       var t = ls.filter(function (x) { return norm(x.code) === norm(code) || norm(x.barcode) === norm(code); })[0];

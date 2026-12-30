@@ -246,3 +246,20 @@ html,body{max-width:100%;overflow-x:hidden}
 html body > main,html body > #app,html body > #main,html body > .app,html body > .wrap,html body > .page{
   width:100%!important;box-sizing:border-box}
 html body img,html body video,html body iframe,html body canvas,html body svg{max-width:100%}
+
+/* ---------- آلة حاسبة صفحة العدّ ---------- */
+body.focus-mode .app{padding-bottom:86px}
+.calc-fab{position:fixed;left:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;
+  border:0;background:var(--teal);color:#fff;font-size:23px;line-height:1;z-index:44;box-shadow:0 8px 22px rgba(11,31,58,.28);
+  display:flex;align-items:center;justify-content:center;cursor:pointer}
+.calc-fab:active{transform:scale(.96)}
+.calc-disp{font-size:30px;font-weight:800;direction:ltr;text-align:left;padding:10px 14px;border-radius:var(--r-sm);
+  background:var(--navy);color:#fff;overflow:hidden;white-space:nowrap;min-height:56px;display:flex;align-items:center;justify-content:flex-end}
+.calc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.calc-grid button{min-height:54px;border-radius:var(--r-sm);border:1px solid var(--line);background:#fff;
+  font-size:20px;font-weight:800;color:var(--ink);cursor:pointer}
+.calc-grid button:active{background:var(--line-2)}
+.calc-grid button.op{background:var(--teal-l);color:var(--teal-d);border-color:#CDEFE9}
+.calc-grid button.eq{background:var(--teal);color:#fff;border-color:var(--teal)}
+.calc-grid button.fn{background:#F7F9FC;color:var(--ink-2)}
+.calc-grid button.w2{grid-column:span 2}
