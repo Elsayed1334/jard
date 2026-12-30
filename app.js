@@ -254,14 +254,14 @@ function askText(title, value, okLabel, hint) {
   return new Promise(function (res) {
     var w = sheet('<div class="stack">' +
       (hint ? '<p class="muted" style="margin:0;font-size:13px">' + esc(hint) + '</p>' : '') +
-      '<label class="fld">' + esc(title) + '<input id="pt_in" value="' + esc(value || "") + '"></label>' +
+      '<label class="fld">' + esc(title) + '<input id="pt_in" type="text" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="' + esc(hint || "") + '" value="' + esc(value || "") + '"></label>' +
       '<div class="row"><button class="btn grow" id="ptCancel">' + L("إلغاء", "Cancel") + '</button>' +
       '<button class="btn p grow" id="ptOk">' + esc(okLabel || L("حفظ", "Save")) + '</button></div></div>',
       { title: title });
     var fin = function (v) { closeSheet(); res(v); };
     $("#ptCancel", w).onclick = function () { fin(null); };
     $("#ptOk", w).onclick = function () { fin($("#pt_in", w).value); };
-    setTimeout(function () { var el = $("#pt_in", w); if (el) el.focus(); }, 60);
+    /* مفيش focus تلقائي: الفوكس أثناء أنيميشن الشيت بيكسر لوحة المفاتيح في WebView أندرويد */
   });
 }
 function copyText(txt) {
@@ -526,14 +526,28 @@ function openItemForm(it) {
     '<label class="fld">' + L("الوحدة", "Unit") + '<input id="f_unit" value="' + esc(v.unit) + '"></label></div>' +
     '<div class="grid2"><label class="fld">' + L("الرصيد الدفتري", "Book qty") + '<input id="f_book" inputmode="decimal" value="' + fmtQ(v.bookQty) + '"></label>' +
     '<label class="fld">' + L("تكلفة الوحدة", "Unit cost") + '<input id="f_cost" inputmode="decimal" value="' + fmtQ(v.cost) + '"></label></div>' +
-    '<label class="fld">' + L("المخزن", "Warehouse") + '<select id="f_loc"><option value="">' + L("— بدون مخزن —", "— no warehouse —") + '</option>' +
-      storeNames().map(function (n) { return '<option value="' + esc(n) + '"' + (n === v.loc ? " selected" : "") + '>📍 ' + esc(n) + '</option>'; }).join("") + '</select></label>' +
-    '<label class="fld">' + L("أو أضف مخزن جديد", "Or add a new warehouse") + '<input id="f_locNew" placeholder="' + L("اسم المخزن الجديد", "New warehouse name") + '"></label>' +
+    '<div class="fld"><span>' + L("المخزن", "Warehouse") + '</span><div class="row" style="gap:8px">' +
+      '<select id="f_loc" style="flex:1"><option value="">' + L("— بدون مخزن —", "— no warehouse —") + '</option>' +
+      storeNames().map(function (n) { return '<option value="' + esc(n) + '"' + (n === v.loc ? " selected" : "") + '>📍 ' + esc(n) + '</option>'; }).join("") + '</select>' +
+      '<button type="button" class="btn sm p" id="f_locAdd" style="white-space:nowrap">＋ ' + L("مخزن جديد", "New") + '</button>' +
+    '</div></div>' +
     '<div class="row"><button class="btn grow" id="fCancel">' + L("إلغاء", "Cancel") + '</button><button class="btn p grow" id="fSave">' + L("حفظ", "Save") + '</button></div>' +
     (isNew ? "" : '<button class="btn danger block" id="fDel">' + L("حذف الصنف", "Delete item") + '</button>') +
     '</div>', { title: isNew ? L("صنف جديد", "New item") : L("تعديل الصنف", "Edit item") });
 
   $("#fCancel", w).onclick = closeSheet;
+  $("#f_locAdd", w).onclick = async function () {
+    var n = await askText(L("اسم المخزن الجديد", "New warehouse name"), "", L("إضافة", "Add"));
+    if (n === null) return;
+    n = String(n).trim();
+    if (!n) { toast(L("اكتب اسم المخزن الأول", "Type the warehouse name first"), "err"); return; }
+    n = addStore(n);
+    /* نرجّع نفس الفورم ونختار المخزن الجديد للصنف على طول */
+    var cur = { id: it && it.id, code: $("#f_code", w).value, name: $("#f_name", w).value, barcode: $("#f_bc", w).value,
+      unit: $("#f_unit", w).value, bookQty: $("#f_book", w).value, cost: $("#f_cost", w).value, loc: n };
+    openItemForm(cur);
+    toast(L("اتضاف المخزن واتحدد للصنف", "Warehouse added and selected"), "ok");
+  };
   $("#fSave", w).onclick = function () {
     var name = $("#f_name", w).value.trim();
     if (!name) { toast(L("اكتب اسم الصنف", "Enter the item name"), "err"); return; }
@@ -541,8 +555,7 @@ function openItemForm(it) {
     if (code && liveItems().some(function (x) { return x.id !== (it && it.id) && norm(x.code) === norm(code); })) {
       toast(L("الكود ده مستخدم لصنف تاني", "That code is used by another item"), "err"); return;
     }
-    var locNew = $("#f_locNew", w).value.trim();
-    var loc = locNew ? addStore(locNew) : $("#f_loc", w).value;
+    var loc = $("#f_loc", w).value;
     upsertItem({ id: it && it.id, code: code, name: name, barcode: $("#f_bc", w).value, unit: $("#f_unit", w).value, bookQty: $("#f_book", w).value, cost: $("#f_cost", w).value, loc: loc });
     log(isNew ? "item.add" : "item.edit", name + (code ? " · " + code : ""));
     closeSheet(); toast(L("اتحفظ", "Saved"), "ok");
@@ -1418,7 +1431,9 @@ function viewStores() {
   $("#stBack").onclick = function () { go("#/more"); };
   $("#whAdd").onclick = async function () {
     var n = await askText(L("اسم المخزن الجديد", "New warehouse name"), "", L("إضافة", "Add"));
-    if (n && String(n).trim()) { addStore(n); log("store.add", String(n).trim()); toast(L("اتضاف المخزن", "Warehouse added"), "ok"); }
+    if (n === null) return;
+    if (!String(n).trim()) { toast(L("اكتب اسم المخزن الأول", "Type the warehouse name first"), "err"); return; }
+    addStore(n); log("store.add", String(n).trim()); toast(L("اتضاف المخزن", "Warehouse added"), "ok");
     viewStores();
   };
   $("#whXls").onclick = function () { exportStoresXlsx(""); };
