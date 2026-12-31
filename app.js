@@ -193,6 +193,71 @@ function mergeLine(a, b) {
   return m;
 }
 
+/* ====== نسخة أمان محلية قبل أي عملية خطرة ======
+   بتتخزن في قاعدة IndexedDB منفصلة (jard-bak) عشان تفضل موجودة حتى بعد «مسح كل حاجة». */
+var BAK_DB = "jard-bak";
+function bakOpen() {
+  return new Promise(function (res) {
+    try {
+      var r = indexedDB.open(BAK_DB, 1);
+      r.onupgradeneeded = function (e) { var d = e.target.result; if (!d.objectStoreNames.contains("b")) d.createObjectStore("b"); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { res(null); };
+    } catch (e) { res(null); }
+  });
+}
+function bakGet() {
+  return bakOpen().then(function (d) {
+    if (!d) return [];
+    return new Promise(function (res) {
+      try {
+        var t = d.transaction("b", "readonly").objectStore("b").get("last");
+        t.onsuccess = function () { res(t.result || []); };
+        t.onerror = function () { res([]); };
+      } catch (e) { res([]); }
+    });
+  });
+}
+function bakPut(list) {
+  return bakOpen().then(function (d) {
+    if (!d) return false;
+    return new Promise(function (res) {
+      try {
+        var t = d.transaction("b", "readwrite").objectStore("b").put(list, "last");
+        t.onsuccess = function () { res(true); };
+        t.onerror = function () { res(false); };
+      } catch (e) { res(false); }
+    });
+  });
+}
+function snapState() {
+  return JSON.parse(JSON.stringify({ items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit, meta: S.meta }));
+}
+async function autoBackup(reason) {
+  try {
+    var list = await bakGet();
+    list.unshift({ at: nowMs(), reason: reason || "", data: snapState() });
+    await bakPut(list.slice(0, 3));
+    return true;
+  } catch (e) { return false; }
+}
+async function restoreLastBackup() {
+  var list = await bakGet(), b = list[0];
+  if (!b) { toast(L("مفيش نسخة أمان محفوظة", "No safety copy saved"), "err"); return false; }
+  var ok = await confirmBox(L("هترجع نسخة " + fmtDT(b.at) + " (" + (b.reason || "") + "). البيانات الحالية هتتستبدل. تكمل؟",
+                              "Restore the copy from " + fmtDT(b.at) + " (" + (b.reason || "") + ")? Current data will be replaced."), L("رجّع النسخة", "Restore"));
+  if (!ok) return false;
+  await autoBackup("قبل الاسترجاع");
+  S.items = b.data.items || []; S.sessions = b.data.sessions || []; S.lines = b.data.lines || []; S.audit = b.data.audit || [];
+  S.meta = Object.assign({}, DEF_META, b.data.meta || {});
+  if (!S.meta.gone) S.meta.gone = { i: {}, s: {} };
+  log("data.restore", L("نسخة أمان ", "safety copy ") + fmtDT(b.at));
+  pendingPush = true; await saveNow(); localDirty = true;
+  toast(L("اترجعت النسخة", "Copy restored"), "ok");
+  location.reload();
+  return true;
+}
+
 /* ================= audit ================= */
 function log(act, det) {
   S.audit.unshift({ id: uid("a"), ts: nowMs(), who: S.meta.me.name || L("بدون اسم", "Unnamed"), role: S.meta.me.role || "admin", act: act, det: det || "" });
@@ -689,6 +754,7 @@ async function wipeEverything() {
 }
 
 function wipeAllFlow() {
+  autoBackup(L("قبل مسح كل حاجة", "before deleting everything"));
   var ni = liveItems().length, ns = S.sessions.length, nst = (S.meta.stores || []).length;
   var signedIn = !!(window.JardAuth && JardAuth.user);
   var em = signedIn ? esc(JardAuth.user.email || "") : "";
@@ -757,6 +823,7 @@ function wipeAllFlow() {
 
 function clearAllItemsFlow() {
   var n = liveItems().length;
+  autoBackup(L("قبل مسح كل الأصناف", "before clearing all items"));
   var w = sheet('<div class="stack">' +
     '<div class="panel tight" style="background:var(--bad-l);border-color:#F6C9C9">' +
     '<div style="font-weight:800;color:var(--bad);margin-bottom:6px">' + L("هيتشال نهائيًا:", "Permanently deleted:") + '</div>' +
@@ -1502,6 +1569,7 @@ function openImport() {
   }
   function commitImport() {
     if (!parsed) return;
+    autoBackup(L("قبل استيراد ", "before import ") + (parsed.fname || "CSV"));
     var map = parsed.map, added = 0, updated = 0, skipped = 0, skipRows = [];
     parsed.rows.forEach(function (r, ix) {
       var name = String(r[map.name] || "").trim();
@@ -1966,6 +2034,10 @@ function viewSettings() {
     '<button class="btn p" id="st_save">' + L("حفظ", "Save") + '</button></div>' +
     '<div class="muted" style="font-size:12px;margin-top:8px">' + L("الاسم والدور بيتسجلوا مع كل عدّية في سجل التغييرات.", "Name and role are recorded with every count in the change log.") + '</div></div>' +
     '<div class="panel"><h3>' + L("اللغة", "Language") + '</h3><div class="row"><button class="btn grow' + (LANG === "ar" ? " p" : "") + '" id="langAr">العربية</button><button class="btn grow' + (isEn() ? " p" : "") + '" id="langEn">English</button></div></div>' +
+    '<div class="panel"><h3>' + L("نسخة الأمان المحلية", "Local safety copy") + '</h3>' +
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("قبل أي عملية خطرة (استيراد، مسح، استرجاع) بنعمل نسخة محلية على الجهاز ده — وبتفضل موجودة حتى بعد «مسح كل حاجة».", "Before any risky step (import, delete, restore) a local safety copy is kept on this device — it survives «delete everything».") + '</div>' +
+    '<div id="bakInfo" class="muted" style="font-size:12.5px;margin-bottom:8px">' + L("بتحميل…", "Loading…") + '</div>' +
+    '<button class="btn block" id="bakRestore">↩️ ' + L("رجّع آخر نسخة", "Restore last copy") + '</button></div>' +
     '<div class="panel"><h3>' + L("النسخ الاحتياطي", "Backup") + '</h3>' +
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("نزّل نسخة من كل بياناتك (أصناف، جلسات، عدّيات، سجل) كملف واحد، أو استرجعها على جهاز تاني.", "Download everything (items, sessions, counts, log) as one file, or restore it on another device.") + '</div>' +
     '<div class="grid2"><button class="btn sm" id="bkDown">⬇️ ' + L("تنزيل نسخة", "Download") + '</button><button class="btn sm" id="bkUp">⬆️ ' + L("استرجاع", "Restore") + '</button></div>' +
@@ -2001,6 +2073,7 @@ function viewSettings() {
       var obj = JSON.parse(await f.text());
       if (!obj || obj.app !== "jard" || !Array.isArray(obj.items)) throw new Error("bad");
       if (!(await confirmBox(L("استرجاع النسخة هيستبدل البيانات الحالية على الجهاز. تكمل؟", "Restoring replaces the current data on this device. Continue?"), L("استرجاع", "Restore")))) return;
+      await autoBackup(L("قبل استرجاع نسخة", "before restoring a copy"));
       S.items = obj.items || []; S.sessions = obj.sessions || []; S.lines = obj.lines || []; S.audit = obj.audit || [];
       S.meta = Object.assign({}, DEF_META, obj.meta || {}); S.meta.me = Object.assign({ name: "", role: "admin" }, S.meta.me || {});
       log("data.restore", f.name); pendingPush = true; await saveNow();
@@ -2010,6 +2083,13 @@ function viewSettings() {
   $("#instBtn").onclick = function () { doInstall(); };
   $("#clrItems").onclick = clearAllItemsFlow;
   $("#wipeAll").onclick = wipeAllFlow;
+  $("#bakRestore").onclick = function () { restoreLastBackup(); };
+  bakGet().then(function (list) {
+    var el = $("#bakInfo"); if (!el) return;
+    if (!list.length) { el.textContent = L("مفيش نسخة أمان لسه — بتتعمل تلقائي قبل أي عملية خطرة.", "No safety copy yet — one is made automatically before any risky step."); return; }
+    el.innerHTML = L("آخر نسخة: ", "Last copy: ") + '<b>' + fmtDT(list[0].at) + '</b>' + (list[0].reason ? " · " + esc(list[0].reason) : "") +
+      (list[0].data ? L(" · ", " · ") + fmt((list[0].data.items || []).length, 0) + L(" صنف", " items") + " · " + fmt((list[0].data.sessions || []).length, 0) + L(" جلسة", " sessions") : "");
+  });
 }
 function viewAbout() {
   app.innerHTML = '<div class="spread" style="margin-bottom:10px"><h1 style="margin:0">' + L("عن البرنامج", "About") + '</h1><button class="linkbtn" id="abBack">← ' + L("رجوع", "Back") + '</button></div>' +
