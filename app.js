@@ -718,11 +718,18 @@ function viewSession(sid, tab) {
     '<div class="muted" style="font-size:12.5px">' + (s.loc ? '📍 ' + esc(s.loc) + ' · ' : '') + fmtDate(s.date) + ' · ' + st.counted + "/" + st.total + ' ' + L("معدود", "counted") + '</div></div>' +
     '<span class="badge ' + (s.status === "open" ? "open" : "closed") + '">' + (s.status === "open" ? L("مفتوحة", "Open") : L("مغلقة", "Closed")) + '</span></div>' +
     '<div class="prog" style="margin-top:9px"><i style="width:' + st.pct + '%"></i></div>' +
-    '<div class="row" style="margin-top:9px"><button class="btn sm grow" id="sessXls">📊 ' + L("كشف الجرد", "Count sheet") + '</button>' +
-    '<button class="btn sm grow" id="sessDiffXls">📉 ' + L("كشف الفروق", "Differences") + '</button>' +
-    '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("PDF", "PDF") + '</button></div>' +
-    '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="sessPerStore">📦 ' + L("ملف إكسل لكل مخزن", "One Excel file per warehouse") + '</button>' +
-    (s.status === "open" && isAdmin() ? '<button class="btn sm grow n" id="sessClose">🔒 ' + L("إغلاق الجلسة", "Close session") + '</button>' : '') + '</div></div>';
+    '<div class="grid2" style="margin-top:10px;gap:8px">' +
+      '<button class="btn p" id="sessXls" style="min-height:56px;font-size:14px;font-weight:800;line-height:1.25">📊 ' + L("تصدير كشف الجرد", "Export count sheet") + '</button>' +
+      '<button class="btn" id="sessDiffXls" style="min-height:56px;font-size:14px;font-weight:800;line-height:1.25">📉 ' + L("تصدير كشف الفروق", "Export differences") + '</button>' +
+    '</div>' +
+    '<div class="grid2" style="margin-top:8px;gap:8px">' +
+      '<button class="btn sm" id="sessPerStore">📦 ' + L("ملف لكل مخزن", "File per warehouse") + '</button>' +
+      '<button class="btn sm" id="sessPdf">🖨️ ' + L("طباعة / PDF", "Print / PDF") + '</button>' +
+    '</div>' +
+    (s.status === "open" && isAdmin()
+      ? '<button class="btn n block" id="sessClose" style="margin-top:10px;min-height:50px;font-size:15px;font-weight:800">🔒 ' + L("إغلاق الجلسة", "Close session") + '</button>'
+      : '<button class="btn block" id="sessClosed" disabled style="margin-top:10px;min-height:50px;font-size:15px;font-weight:800;background:var(--line-2);color:var(--muted);border-color:var(--line)">✓ ' + L("الجلسة مغلقة", "Session closed") + '</button>') +
+    '</div></div>';
   var body = "";
   if (tab === "count") {
     body = '<div class="row" style="margin-bottom:10px"><button class="btn p grow" id="quickCount">🔢 ' + L("عدّ سريع", "Quick count") + '</button>' +
