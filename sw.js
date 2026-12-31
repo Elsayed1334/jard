@@ -1,7 +1,7 @@
 /* جرد — Service Worker: تخزين الهيكل للعمل بدون إنترنت.
    الملفات بتيجي من الشبكة الأول (عشان التحديثات توصل فورًا)، والكاش احتياطي وقت الأوفلاين. */
-var V = 'jard-v32';
-var SHELL = ['./','./index.html','./style.css?v=10','./app.js?v=30','./sheet.js?v=2','./firebase-config.js?v=2','./auth.js?v=5','./apple-touch-icon.png','./manifest.webmanifest','./logo.svg','./icon-192.png','./icon-512.png','./favicon.png'];
+var V = 'jard-v34';
+var SHELL = ['./','./index.html','./style.css?v=10','./app.js?v=32','./sheet.js?v=2','./firebase-config.js?v=2','./auth.js?v=5','./apple-touch-icon.png','./manifest.webmanifest','./logo.svg','./icon-192.png','./icon-512.png','./favicon.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL).catch(function(){}); }).then(function(){ return self.skipWaiting(); }));

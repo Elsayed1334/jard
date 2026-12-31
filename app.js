@@ -497,19 +497,63 @@ function download(name, blob) {
 /* ================= models ================= */
 function liveItems() { return S.items.filter(function (i) { return !i.del; }); }
 /* ================= مخازن ================= */
-function storeNames() {
-  var set = {};
-  (S.meta.stores || []).forEach(function (n) { if (n) set[n] = 1; });
-  S.items.forEach(function (i) { if (!i.del && i.loc) set[i.loc] = 1; });
-  return Object.keys(set).sort(function (a, b) { return String(a).localeCompare(String(b), "ar"); });
+/* مفتاح موحّد لاسم المخزن: مسافات زيادة، تشكيل، همزات، تاء مربوطة/هاء، ى/ي، أرقام عربية، حالة الحروف */
+function normStore(s) {
+  var t = String(s == null ? "" : s);
+  t = t.replace(/[\u064B-\u0652\u0670\u0640]/g, "");                 /* تشكيل + تطويل */
+  t = t.replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/ة/g, "ه");
+  t = t.replace(/[٠-٩]/g, function (d) { return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); });
+  t = t.replace(/[۰-۹]/g, function (d) { return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)); });
+  t = t.replace(/\s+/g, " ").trim().toLowerCase();
+  return t;
 }
-function addStore(n) {
-  n = String(n == null ? "" : n).trim();
+/* بيرجّع الاسم المخزّن عندنا لو موجود بمطابقة مرنة، وإلا بيعمل مخزن جديد بالاسم ده */
+function resolveStore(name) {
+  var n = String(name == null ? "" : name).replace(/\s+/g, " ").trim();
   if (!n) return "";
   if (!Array.isArray(S.meta.stores)) S.meta.stores = [];
-  if (S.meta.stores.indexOf(n) < 0) { S.meta.stores.push(n); S.meta.upd = nowMs(); pendingPush = true; save(); }
+  var k = normStore(n);
+  var hit = S.meta.stores.filter(function (x) { return normStore(x) === k; })[0];
+  if (!hit) hit = S.items.filter(function (i) { return !i.del && i.loc && normStore(i.loc) === k; }).map(function (i) { return i.loc; })[0];
+  if (hit) return hit;
+  S.meta.stores.push(n);
+  S.meta.upd = nowMs(); pendingPush = true; save();
   return n;
 }
+/* تنظيف مرة واحدة: أسماء مخازن متكررة بفروق بسيطة بتتوحّد على اسم واحد */
+function dedupeStores() {
+  if (!Array.isArray(S.meta.stores)) S.meta.stores = [];
+  var canon = {}, changed = 0;
+  S.meta.stores.forEach(function (n) {
+    var k = normStore(n);
+    if (!k) return;
+    if (!canon[k]) canon[k] = String(n).replace(/\s+/g, " ").trim();
+  });
+  var keep = Object.keys(canon).map(function (k) { return canon[k]; });
+  if (keep.length !== S.meta.stores.length) { S.meta.stores = keep; changed++; }
+  S.items.forEach(function (i) {
+    if (!i.loc) return;
+    var k = normStore(i.loc), c = canon[k];
+    if (c && i.loc !== c) { i.loc = c; i.upd = nowMs(); changed++; }
+  });
+  if (changed) { pendingPush = true; save(); }
+  return changed;
+}
+
+function storeNames() {
+  var out = [], seen = {};
+  function add(n) {
+    var name = String(n == null ? "" : n).replace(/\s+/g, " ").trim();
+    if (!name) return;
+    var k = normStore(name);
+    if (!k || seen[k]) return;
+    seen[k] = 1; out.push(name);
+  }
+  (S.meta.stores || []).forEach(add);
+  S.items.forEach(function (i) { if (!i.del && i.loc) add(i.loc); });
+  return out.sort(function (a, b) { return String(a).localeCompare(String(b), "ar"); });
+}
+function addStore(n) { return resolveStore(n); }
 function renameStore(from, to) {
   to = String(to == null ? "" : to).trim();
   if (!from || !to || from === to) return false;
@@ -530,8 +574,8 @@ function storeChips(active) {
   var stores = storeNames();
   if (!stores.length) return "";
   return '<div class="chips" id="storeChips">' +
-    '<button class="chip' + (active ? "" : " on") + '" data-st="">' + L("كل المخازن", "All warehouses") + '</button>' +
-    stores.map(function (n) { return '<button class="chip' + (active === n ? " on" : "") + '" data-st="' + esc(n) + '">📍 ' + esc(n) + '</button>'; }).join("") +
+    '<button class="chip' + (normStore(active) ? "" : " on") + '" data-st="">' + L("كل المخازن", "All warehouses") + '</button>' +
+    stores.map(function (n) { return '<button class="chip' + (normStore(active) === normStore(n) ? " on" : "") + '" data-st="' + esc(n) + '">📍 ' + esc(n) + '</button>'; }).join("") +
     '</div>';
 }
 function itemById(id) { return S.items.filter(function (i) { return i.id === id; })[0]; }
@@ -713,7 +757,7 @@ function viewItems() {
 function paintItems() {
   var box = $("#itemsList"); if (!box) return;
   var list = searchItems(itemsQuery).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ar"); });
-  if (itemsStore) list = list.filter(function (i) { return norm(i.loc) === norm(itemsStore); });
+  if (itemsStore) list = list.filter(function (i) { return normStore(i.loc) === normStore(itemsStore); });
   if (!list.length) {
     var why = itemsQuery ? L("مفيش نتائج للبحث ده", "No matches for this search")
       : (itemsStore ? L("مفيش أصناف في مخزن «" + itemsStore + "»", "No items in warehouse \u00ab" + itemsStore + "\u00bb") : L("مفيش أصناف لسه", "No items yet"));
@@ -1588,15 +1632,30 @@ function openImport() {
       '<small>' + (hasHeader ? L("فيه صف عناوين", "header row found") : L("من غير عناوين — الترتيب الافتراضي", "no header — default order")) + '</small></div>' +
       (notes.length ? '<div class="muted" style="font-size:12.5px;margin-bottom:8px;line-height:1.7">' + notes.join('<br>') + '</div>' : "") +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(function (k) { return '<th>' + k + '</th>'; }).join("") + '</tr></thead><tbody>' + preview + '</tbody></table></div>' +
+      (map.loc == null ? '<div class="panel tight" style="border-color:#F3E1BC;background:#FFF7E6;margin-top:10px">' +
+        '<div style="font-size:13px;font-weight:700;margin-bottom:6px">' + L("الملف مفيهوش عمود مخزن — تحط كل الأصناف في أنهي مخزن؟", "This file has no warehouse column — which warehouse should all items go to?") + '</div>' +
+        '<select id="impStore"><option value="">' + L("بدون مخزن", "No warehouse") + '</option>' +
+        storeNames().map(function (n) { return '<option value="' + esc(n) + '">📍 ' + esc(n) + '</option>'; }).join("") +
+        '<option value="__new">' + L("مخزن جديد…", "New warehouse…") + '</option></select>' +
+        '<input id="impStoreNew" placeholder="' + L("اسم المخزن الجديد", "New warehouse name") + '" hidden style="margin-top:8px"></div>' : "") +
       '<div class="row" style="margin-top:10px"><button class="btn grow" id="impCancel">' + L("إلغاء", "Cancel") + '</button>' +
       '<button class="btn p grow" id="impGo">' + L("استورد ", "Import ") + fmt(dataRows.length, 0) + '</button></div></div>';
+    var sel = $("#impStore", w);
+    if (sel) sel.onchange = function () { var ni = $("#impStoreNew", w); if (ni) ni.hidden = sel.value !== "__new"; };
     $("#impCancel", w).onclick = closeSheet;
     $("#impGo", w).onclick = function () { commitImport(); };
   }
   function commitImport() {
     if (!parsed) return;
     autoBackup(L("قبل استيراد ", "before import ") + (parsed.fname || "CSV"));
-    var map = parsed.map, added = 0, updated = 0, skipped = 0, skipRows = [];
+    var map = parsed.map, added = 0, updated = 0, skipped = 0, skipRows = [], byStore = {}, noStore = 0;
+    var chosenStore = "";
+    if (map.loc == null) {
+      var selEl = $("#impStore");
+      var v = selEl ? selEl.value : "";
+      if (v === "__new") { var niEl = $("#impStoreNew"); v = niEl ? String(niEl.value || "").trim() : ""; }
+      chosenStore = v ? resolveStore(v) : "";
+    }
     parsed.rows.forEach(function (r, ix) {
       var name = String(r[map.name] || "").trim();
       if (!name) { skipped++; if (skipRows.length < 10) skipRows.push(ix + (hasHeaderRow ? 2 : 1)); return; }
@@ -1606,8 +1665,9 @@ function openImport() {
       if (code) ex = liveItems().filter(function (i) { return norm(i.code) === norm(code); })[0] || null;
       if (!ex && bc) ex = liveItems().filter(function (i) { return norm(i.barcode) === norm(bc); })[0] || null;
       if (!ex && !code && !bc) ex = liveItems().filter(function (i) { return norm(i.name) === norm(name); })[0] || null;
-      var locVal = map.loc != null ? String(r[map.loc] == null ? "" : r[map.loc]).trim() : (ex ? ex.loc : "");
-      if (locVal) addStore(locVal);
+      var locVal = map.loc != null ? String(r[map.loc] == null ? "" : r[map.loc]).trim() : (chosenStore || (ex ? ex.loc : ""));
+      if (locVal) locVal = resolveStore(locVal);
+      if (locVal) byStore[locVal] = (byStore[locVal] || 0) + 1; else noStore++;
       upsertItem({
         id: ex && ex.id, code: code, name: name, barcode: bc,
         unit: map.unit != null ? r[map.unit] : (ex ? ex.unit : ""),
@@ -1620,7 +1680,7 @@ function openImport() {
     log("items.import", (parsed.fname || "CSV") + " · +" + added + " / ↻" + updated + (skipped ? " / ✕" + skipped : ""));
     pendingPush = true; saveNow();
     closeSheet();
-    showImportResult({ added: added, updated: updated, skipped: skipped, skipRows: skipRows, total: parsed.rows.length, fname: parsed.fname });
+    showImportResult({ added: added, updated: updated, skipped: skipped, skipRows: skipRows, total: parsed.rows.length, fname: parsed.fname, byStore: byStore, noStore: noStore, hadStoreCol: map.loc != null });
     if (location.hash.indexOf("#/items") === 0) { viewItems(); } else { go("#/items"); }
   }
   function showImportResult(r) {
@@ -1631,6 +1691,12 @@ function openImport() {
       '<div class="kv"><span>' + L("اتخطى", "Skipped") + '</span><b class="' + (r.skipped ? "diff-neg" : "") + '">' + fmt(r.skipped, 0) + '</b></div>' +
       (r.skipped ? '<div class="muted" style="font-size:12.5px">' + L("السبب: صفوف من غير اسم صنف. أرقام الصفوف في الملف: ", "Reason: rows without an item name. Row numbers in the file: ") + r.skipRows.join("، ") + (r.skipped > r.skipRows.length ? " …" : "") + '</div>' : "") +
       '<div class="muted" style="font-size:12.5px">' + L("الأصناف اللي اتخطت مش موجودة في البرنامج. صحّح الملف واستورده تاني لو محتاجها.", "Skipped rows are not in the app. Fix the file and import it again if you need them.") + '</div>' +
+      '<div style="font-weight:800;margin-top:6px">' + L("التوزيع على المخازن", "Distribution by warehouse") + '</div>' +
+      (Object.keys(r.byStore || {}).length ? Object.keys(r.byStore).sort(function (a, b) { return String(a).localeCompare(String(b), "ar"); }).map(function (k) {
+        return '<div class="kv"><span>📍 ' + esc(k) + '</span><b>' + fmt(r.byStore[k], 0) + '</b></div>';
+      }).join("") : "") +
+      '<div class="kv"><span>' + L("من غير مخزن", "No warehouse") + '</span><b class="' + ((r.noStore || 0) ? "diff-neg" : "") + '">' + fmt(r.noStore || 0, 0) + '</b></div>' +
+      ((r.noStore || 0) && r.hadStoreCol ? '<div class="muted" style="font-size:12.5px;color:var(--bad)">' + L("فيه صفوف مخزنها فاضي في الملف — افتح الصنف وحدّد مخزنه.", "Some rows have an empty warehouse in the file — open the item and set its warehouse.") + '</div>' : "") +
       '<button class="btn p block" id="impDone">' + L("تمام", "Done") + '</button></div>', { title: L("نتيجة الاستيراد", "Import result") });
     $("#impDone", w2).onclick = closeSheet;
   }
@@ -1644,7 +1710,7 @@ function openImport() {
 }
 
 function itemRowsForExport(store) {
-  var arr = liveItems().filter(function (i) { return !store || norm(i.loc) === norm(store); });
+  var arr = liveItems().filter(function (i) { return !store || normStore(i.loc) === normStore(store); });
   return [["كود", "اسم الصنف", "باركود", "وحدة", "رصيد دفتري", "تكلفة الوحدة", "قيمة الرصيد", "مخزن"]].concat(
     arr.map(function (i) { return [i.code, i.name, i.barcode, i.unit, Number(i.bookQty) || 0, Number(i.cost) || 0, (Number(i.bookQty) || 0) * (Number(i.cost) || 0), i.loc]; })
   );
@@ -2268,6 +2334,7 @@ async function boot() {
   app = document.getElementById("app");
   await loadAll();
   try { purgeGone(); } catch (e) {}
+  try { dedupeStores(); } catch (e) {}
   if (!S.meta.lang) S.meta.lang = LANG;
   applyLang();
   document.getElementById("langBtn").onclick = function () { setLang(isEn() ? "ar" : "en"); };
