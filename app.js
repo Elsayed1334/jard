@@ -23,7 +23,30 @@ function applyLang() {
 /* ================= utils ================= */
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]; }); }
 function uid(p) { return (p || "") + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-function num(v) { var n = parseFloat(String(v == null ? "" : v).replace(/[,٬\s]/g, "").replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })); return isFinite(n) ? n : 0; }
+function num(v) {
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  var s = String(v == null ? "" : v).trim();
+  if (!s) return 0;
+  s = s.replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+       .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
+       .replace(/[٬\s\u00A0]/g, "").replace(/[−–]/g, "-");
+  var hasDot = s.indexOf(".") >= 0, hasComma = s.indexOf(",") >= 0;
+  if (hasDot && hasComma) {
+    if (s.lastIndexOf(",") > s.lastIndexOf(".")) s = s.replace(/\./g, "").replace(",", ".");
+    else s = s.replace(/,/g, "");
+  } else if (hasComma) {
+    var parts = s.split(",");
+    if (parts.length === 2) {
+      var after = parts[1].length, before = parts[0].replace(/[^0-9]/g, "");
+      var decimal = after > 0 && after <= 2;
+      if (after === 3 && /^0$/.test(before)) decimal = true;
+      s = decimal ? parts[0] + "." + parts[1] : parts.join("");
+    } else s = s.replace(/,/g, "");
+  }
+  s = s.replace(/[^0-9.\-]/g, "");
+  var n = parseFloat(s);
+  return isFinite(n) ? n : 0;
+}
 function fmt(n, d) {
   var v = Number(n) || 0;
   var s = (Math.round(v * Math.pow(10, d == null ? 2 : d)) / Math.pow(10, d == null ? 2 : d));
@@ -1144,7 +1167,7 @@ function openImport() {
     '<div class="muted" style="font-size:12px">' + L("ملاحظة: الاستيراد بالكود — لو الكود موجود بيتحدّث الصنف، ولو مش موجود بيتضاف.", "Note: import matches on code — an existing code updates the item, a new one is added.") + '</div>' +
     '</div>', { title: L("استيراد أصناف", "Import items") });
 
-  var parsed = null;
+  var parsed = null, hasHeaderRow = false;
   async function readFile(file) {
     try {
       var rows;
@@ -1152,7 +1175,14 @@ function openImport() {
         var buf = await file.arrayBuffer();
         rows = await SheetKit.readXlsx(buf);
       } else {
-        var txt = await file.text();
+        var ab = await file.arrayBuffer();
+        var txt;
+        try {
+          txt = new TextDecoder("utf-8", { fatal: true }).decode(ab);
+        } catch (e) {
+          try { txt = new TextDecoder("windows-1256").decode(ab); toast(L("الملف مش UTF-8 — اتقرأ كـWindows-1256", "File is not UTF-8 — read as Windows-1256"), "ok"); }
+          catch (e2) { txt = new TextDecoder("utf-8").decode(ab); }
+        }
         rows = SheetKit.parseCsv(txt);
       }
       showPreview(rows, file.name);
@@ -1166,6 +1196,7 @@ function openImport() {
     if (!rows || rows.length < 1) { toast(L("الملف فاضي", "The file is empty"), "err"); return; }
     var head = rows[0], map = mapHeader(head);
     var hasHeader = Object.keys(map).length >= 2;
+    hasHeaderRow = hasHeader;
     var dataRows = hasHeader ? rows.slice(1) : rows;
     if (!hasHeader) {
       map = { code: 0, name: 1, barcode: 2, unit: 3, bookQty: 4, cost: 5, loc: 6 };
@@ -1174,12 +1205,26 @@ function openImport() {
     if (map.name == null || map.name < 0) { toast(L("مش لاقي عمود الاسم في الملف", "No name column found in the file"), "err"); return; }
     parsed = { map: map, rows: dataRows, fname: fname || "" };
     var cols = Object.keys(map).filter(function (k) { return map[k] != null && map[k] >= 0; });
+    /* فحص الصفوف قبل الاستيراد */
+    var noName = 0, noCode = 0, dupCodes = {}, dupCount = 0;
+    dataRows.forEach(function (r, ix) {
+      var nm = String(r[map.name] || "").trim();
+      if (!nm) noName++;
+      var cd = map.code != null ? String(r[map.code] || "").trim() : "";
+      if (!cd) noCode++;
+      else { var k = norm(cd); if (dupCodes[k] != null) dupCount++; else dupCodes[k] = ix; }
+    });
     var preview = dataRows.slice(0, 4).map(function (r) {
       return '<tr>' + cols.map(function (k) { return '<td>' + esc(r[map[k]] || "") + '</td>'; }).join("") + '</tr>';
     }).join("");
+    var notes = [];
+    if (noName) notes.push('⚠️ ' + noName + ' ' + L("صف من غير اسم هيتخطى", "rows without a name will be skipped"));
+    if (noCode) notes.push('ℹ️ ' + noCode + ' ' + L("صف من غير كود (هيتطابق بالاسم لو موجود)", "rows with no code (matched by name if it exists)"));
+    if (dupCount) notes.push('⚠️ ' + dupCount + ' ' + L("كود مكرر جوه الملف — آخر صف بيكسب", "duplicate codes in the file — the last row wins"));
     $("#impPrev", w).innerHTML = '<div class="panel tight" style="box-shadow:none">' +
       '<div class="spread" style="margin-bottom:6px"><b>' + fmt(dataRows.length, 0) + ' ' + L("صف", "rows") + '</b>' +
       '<small>' + (hasHeader ? L("فيه صف عناوين", "header row found") : L("من غير عناوين — الترتيب الافتراضي", "no header — default order")) + '</small></div>' +
+      (notes.length ? '<div class="muted" style="font-size:12.5px;margin-bottom:8px;line-height:1.7">' + notes.join('<br>') + '</div>' : "") +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(function (k) { return '<th>' + k + '</th>'; }).join("") + '</tr></thead><tbody>' + preview + '</tbody></table></div>' +
       '<div class="row" style="margin-top:10px"><button class="btn grow" id="impCancel">' + L("إلغاء", "Cancel") + '</button>' +
       '<button class="btn p grow" id="impGo">' + L("استورد ", "Import ") + fmt(dataRows.length, 0) + '</button></div></div>';
@@ -1188,15 +1233,16 @@ function openImport() {
   }
   function commitImport() {
     if (!parsed) return;
-    var map = parsed.map, added = 0, updated = 0, skipped = 0;
-    parsed.rows.forEach(function (r) {
+    var map = parsed.map, added = 0, updated = 0, skipped = 0, skipRows = [];
+    parsed.rows.forEach(function (r, ix) {
       var name = String(r[map.name] || "").trim();
-      if (!name) { skipped++; return; }
+      if (!name) { skipped++; if (skipRows.length < 10) skipRows.push(ix + (hasHeaderRow ? 2 : 1)); return; }
       var code = map.code != null ? String(r[map.code] || "").trim() : "";
       var bc = map.barcode != null ? String(r[map.barcode] || "").trim() : "";
       var ex = null;
       if (code) ex = liveItems().filter(function (i) { return norm(i.code) === norm(code); })[0] || null;
       if (!ex && bc) ex = liveItems().filter(function (i) { return norm(i.barcode) === norm(bc); })[0] || null;
+      if (!ex && !code && !bc) ex = liveItems().filter(function (i) { return norm(i.name) === norm(name); })[0] || null;
       upsertItem({
         id: ex && ex.id, code: code, name: name, barcode: bc,
         unit: map.unit != null ? r[map.unit] : (ex ? ex.unit : ""),
@@ -1209,8 +1255,19 @@ function openImport() {
     log("items.import", (parsed.fname || "CSV") + " · +" + added + " / ↻" + updated + (skipped ? " / ✕" + skipped : ""));
     pendingPush = true; saveNow();
     closeSheet();
-    toast(L("اتضاف ", "Added ") + added + L(" واتحدّث ", " / updated ") + updated, "ok");
+    showImportResult({ added: added, updated: updated, skipped: skipped, skipRows: skipRows, total: parsed.rows.length, fname: parsed.fname });
     if (location.hash.indexOf("#/items") === 0) { paintItems(); } else { go("#/items"); }
+  }
+  function showImportResult(r) {
+    var w2 = sheet('<div class="stack">' +
+      '<div class="kv"><span>' + L("إجمالي الصفوف", "Total rows") + '</span><b>' + fmt(r.total, 0) + '</b></div>' +
+      '<div class="kv"><span>' + L("اتضاف جديد", "Added") + '</span><b class="diff-pos">' + fmt(r.added, 0) + '</b></div>' +
+      '<div class="kv"><span>' + L("اتحدّث (كود موجود)", "Updated (existing code)") + '</span><b>' + fmt(r.updated, 0) + '</b></div>' +
+      '<div class="kv"><span>' + L("اتخطى", "Skipped") + '</span><b class="' + (r.skipped ? "diff-neg" : "") + '">' + fmt(r.skipped, 0) + '</b></div>' +
+      (r.skipped ? '<div class="muted" style="font-size:12.5px">' + L("السبب: صفوف من غير اسم صنف. أرقام الصفوف في الملف: ", "Reason: rows without an item name. Row numbers in the file: ") + r.skipRows.join("، ") + (r.skipped > r.skipRows.length ? " …" : "") + '</div>' : "") +
+      '<div class="muted" style="font-size:12.5px">' + L("الأصناف اللي اتخطت مش موجودة في البرنامج. صحّح الملف واستورده تاني لو محتاجها.", "Skipped rows are not in the app. Fix the file and import it again if you need them.") + '</div>' +
+      '<button class="btn p block" id="impDone">' + L("تمام", "Done") + '</button></div>', { title: L("نتيجة الاستيراد", "Import result") });
+    $("#impDone", w2).onclick = closeSheet;
   }
 
   $("#impFile", w).addEventListener("change", function (e) { if (e.target.files && e.target.files[0]) readFile(e.target.files[0]); });
