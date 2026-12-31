@@ -1,6 +1,7 @@
-/* جرد — Service Worker: تخزين الهيكل للعمل بدون إنترنت */
-var V = 'jard-v31';
-var SHELL = ['./','./index.html','./style.css?v=9','./app.js?v=22','./sheet.js?v=1','./firebase-config.js?v=2','./auth.js?v=4','./apple-touch-icon.png','./manifest.webmanifest','./logo.svg','./icon-192.png','./icon-512.png','./favicon.png'];
+/* جرد — Service Worker: تخزين الهيكل للعمل بدون إنترنت.
+   الملفات بتيجي من الشبكة الأول (عشان التحديثات توصل فورًا)، والكاش احتياطي وقت الأوفلاين. */
+var V = 'jard-v32';
+var SHELL = ['./','./index.html','./style.css?v=10','./app.js?v=30','./sheet.js?v=2','./firebase-config.js?v=2','./auth.js?v=5','./apple-touch-icon.png','./manifest.webmanifest','./logo.svg','./icon-192.png','./icon-512.png','./favicon.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL).catch(function(){}); }).then(function(){ return self.skipWaiting(); }));
@@ -15,18 +16,19 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
   if (url.origin !== location.origin) return;            /* Firebase وغيرها: شبكة فقط */
-  if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(function (r) {
-      var cp = r.clone(); caches.open(V).then(function (c) { c.put('./index.html', cp); });
-      return r;
-    }).catch(function () { return caches.match('./index.html'); }));
-    return;
-  }
-  e.respondWith(caches.match(req).then(function (hit) {
-    if (hit) return hit;
-    return fetch(req).then(function (r) {
+  var isImg = /\.(png|jpe?g|svg|webp|ico)$/i.test(url.pathname);
+  if (isImg && req.mode !== 'navigate') {
+    e.respondWith(caches.match(req).then(function (hit) { return hit || fetch(req).then(function (r) {
       if (r && r.status === 200 && r.type === 'basic') { var cp = r.clone(); caches.open(V).then(function (c) { c.put(req, cp); }); }
       return r;
-    }).catch(function () { return hit; });
+    }); }));
+    return;
+  }
+  /* HTML/JS/CSS: الشبكة الأول، والكاش لو مفيش نت */
+  e.respondWith(fetch(req).then(function (r) {
+    if (r && r.status === 200 && r.type === 'basic') { var cp = r.clone(); caches.open(V).then(function (c) { c.put(req, cp); }); }
+    return r;
+  }).catch(function () {
+    return caches.match(req).then(function (h) { return h || caches.match('./index.html'); });
   }));
 });
