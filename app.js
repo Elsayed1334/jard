@@ -234,9 +234,11 @@ function snapState() {
   return JSON.parse(JSON.stringify({ items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit, meta: S.meta }));
 }
 async function autoBackup(reason) {
+  /* بناخد الصورة فورًا قبل أي await — وإلا الاستيراد/المسح بيلحق يغيّر البيانات قبل النسخة */
+  var snap = snapState();
   try {
     var list = await bakGet();
-    list.unshift({ at: nowMs(), reason: reason || "", data: snapState() });
+    list.unshift({ at: nowMs(), reason: reason || "", data: snap });
     await bakPut(list.slice(0, 3));
     return true;
   } catch (e) { return false; }
