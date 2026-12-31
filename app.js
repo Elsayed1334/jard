@@ -103,6 +103,7 @@ async function loadAll() {
 }
 
 var saveTimer = null, pendingPush = false, localDirty = false;
+var wipeGuard = false;   /* مسح كل حاجة: بنوقف المزامنة تمامًا لحد ما الصفحة تعيد التحميل */
 function writeLocal() {
   return Promise.all([idbSet("items", S.items), idbSet("sessions", S.sessions), idbSet("lines", S.lines), idbSet("audit", S.audit), idbSet("meta", S.meta)]);
 }
@@ -175,6 +176,7 @@ function syncPending() {
   return !!localDirty;
 }
 async function syncPull(silent) {
+  if (wipeGuard) return 0;
   if (!window.JardAuth || !JardAuth.user) return 0;
   return withSyncLock(async function () {
     try {
@@ -194,6 +196,7 @@ async function syncPull(silent) {
 }
 /* السحب أولًا ثم الدمج ثم الرفع — عشان مفيش جهاز يكتب فوق بيانات أحدث من جهاز تاني */
 async function doSync() {
+  if (wipeGuard) return false;
   if (!window.JardAuth || !JardAuth.user) return false;
   if (!navigator.onLine) { paintNet(); return false; }
   return withSyncLock(async function () {
@@ -539,6 +542,113 @@ function paintItems() {
   };
 }
 /* مسح كل الأصناف — الجلسات والتقارير بتفضل */
+/* ============ مسح كل حاجة والبدء من جديد ============
+   بيمسح: مستند Firestore نفسه (DELETE) + IndexedDB + localStorage + جلسة الدخول.
+   لو مسح السحابة فشل، بنوقف قبل أي مسح محلي عشان البيانات ما ترجعش بعدين. */
+async function wipeEverything() {
+  wipeGuard = true;
+  try { clearTimeout(saveTimer); saveTimer = null; } catch (e) {}
+  try { clearTimeout(retryTimer); retryTimer = null; } catch (e) {}
+  pendingPush = false;
+  var signedIn = !!(window.JardAuth && JardAuth.user);
+  var cloud = { tried: false, ok: true, status: 0 };
+  if (signedIn) {
+    cloud.tried = true;
+    if (!navigator.onLine) { cloud.ok = false; cloud.status = 0; }
+    else {
+      try { var r = await JardAuth.wipe(); cloud.ok = !!r.ok; cloud.status = r.status || 0; }
+      catch (e) { cloud.ok = false; cloud.status = 0; }
+    }
+    if (!cloud.ok) { wipeGuard = false; return { signedIn: true, cloud: cloud }; }
+  }
+  /* الجهاز */
+  S.items = []; S.sessions = []; S.lines = []; S.audit = [];
+  S.meta = Object.assign({}, DEF_META, { stores: [] });
+  try { await writeLocal(); } catch (e) {}
+  try {
+    await new Promise(function (res) {
+      try {
+        if (db && db.close) { try { db.close(); } catch (e) {} }
+        var q = indexedDB.deleteDatabase(DB_NAME);
+        q.onsuccess = function () { res(true); }; q.onerror = function () { res(false); }; q.onblocked = function () { res(false); };
+        setTimeout(function () { res(true); }, 2500);
+      } catch (e) { res(false); }
+    });
+  } catch (e) {}
+  try {
+    var ks = []; for (var i = 0; i < localStorage.length; i++) ks.push(localStorage.key(i));
+    ks.forEach(function (k) { if (k && k.indexOf('jard') === 0) localStorage.removeItem(k); });
+  } catch (e) {}
+  return { signedIn: signedIn, cloud: cloud };
+}
+
+function wipeAllFlow() {
+  var ni = liveItems().length, ns = S.sessions.length, nst = (S.meta.stores || []).length;
+  var signedIn = !!(window.JardAuth && JardAuth.user);
+  var em = signedIn ? esc(JardAuth.user.email || "") : "";
+  var delAr = "• كل الأصناف (" + ni + " صنف)<br>• كل جلسات الجرد (" + ns + ") وعدّياتها وفروقاتها وتقاريرها<br>• سجل التغييرات<br>• قائمة المخازن (" + nst + ")<br>• الإعدادات: الاسم، الدور، العملة" +
+    (signedIn ? "<br>• النسخة السحابية على حسابك (" + em + ")<br>• جلسة الدخول على الجهاز" : "<br>• مفيش نسخة سحابية — إنت مش مسجّل دخول");
+  var delEn = "• All items (" + ni + ")<br>• All count sessions (" + ns + ") with counts, differences and reports<br>• Change log<br>• Warehouse list (" + nst + ")<br>• Settings: name, role, currency" +
+    (signedIn ? "<br>• The cloud copy on your account (" + em + ")<br>• The sign-in session on this device" : "<br>• No cloud copy — you are not signed in");
+  var w = sheet('<div class="stack">' +
+    '<div class="panel tight" style="background:var(--bad-l);border-color:#F6C9C9">' +
+    '<div style="font-weight:800;color:var(--bad);margin-bottom:6px">' + L("هيتشال نهائيًا:", "Permanently deleted:") + '</div>' +
+    '<div style="font-size:13.5px;line-height:1.8">' + L(delAr, delEn) + '</div></div>' +
+    '<div class="panel tight">' +
+    '<div style="font-weight:800;margin-bottom:6px">' + L("هيفضل:", "Stays:") + '</div>' +
+    '<div style="font-size:13.5px;line-height:1.7">' + L("مفيش حاجة. البرنامج هيرجع زي أول مرة، وهتحتاج تسجّل دخول تاني لو عايز السحابة.", "Nothing. The app goes back to first run, and you will need to sign in again if you want the cloud copy.") + '</div></div>' +
+    '<div class="muted" style="font-size:12.5px">' + L("مفيش رجوع بعد المسح. نزّل نسخة احتياطية الأول لو ممكن تحتاجها.", "This cannot be undone. Download a backup first if you may need it.") + '</div>' +
+    '<button class="btn sm block" id="wpBk">⬇️ ' + L("خد نسخة احتياطية الأول", "Download a backup first") + '</button>' +
+    '<button class="btn danger block" id="wpHold" style="position:relative;overflow:hidden">' +
+      '<span id="wpFill" style="position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.28)"></span>' +
+      '<span style="position:relative">🧨 ' + L("اضغط باستمرار ثانيتين للمسح", "Press and hold 2 seconds to delete") + '</span></button>' +
+    '<div class="muted" style="font-size:12px;text-align:center">' + L("لو شلت إيدك قبل الثانيتين، مفيش حاجة هتتمسح.", "If you lift your finger early, nothing is deleted.") + '</div>' +
+    '<div id="wpMsg" style="font-size:12.5px;text-align:center;color:var(--bad)"></div>' +
+    '</div>', { title: L("مسح كل حاجة", "Delete everything") });
+  var msg = $("#wpMsg", w);
+  $("#wpBk", w).onclick = function () {
+    var data = JSON.stringify({ app: "jard", v: 1, at: nowMs(), items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit, meta: S.meta }, null, 1);
+    download("jard-backup-" + todayISO() + ".json", new Blob([data], { type: "application/json" }));
+    toast(L("اتنزّلت النسخة", "Backup downloaded"), "ok");
+  };
+  var btn = $("#wpHold", w), fill = $("#wpFill", w), t0 = 0, timer = null, done = false;
+  function stopHold() { clearInterval(timer); timer = null; if (!done && fill) fill.style.width = "0"; }
+  function startHold(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (timer || done) return;
+    msg.textContent = "";
+    t0 = nowMs();
+    timer = setInterval(async function () {
+      var p = Math.min(1, (nowMs() - t0) / 2000);
+      if (fill) fill.style.width = Math.round(p * 100) + "%";
+      if (p < 1) return;
+      done = true; clearInterval(timer); timer = null;
+      btn.disabled = true;
+      msg.style.color = "var(--ink)";
+      msg.textContent = L("بيتمسح…", "Deleting…");
+      var r = await wipeEverything();
+      if (r.signedIn && !r.cloud.ok) {
+        done = false; btn.disabled = false;
+        if (fill) fill.style.width = "0";
+        msg.style.color = "var(--bad)";
+        msg.innerHTML = L("مفيش حاجة اتمسحت. مقدرتش أمسح النسخة السحابية على حسابك (" + (r.cloud.status ? "خطأ " + r.cloud.status : "مشكلة نت") + "). اتأكد من النت وجرب تاني.",
+                          "Nothing was deleted. I could not delete the cloud copy on your account (" + (r.cloud.status ? "error " + r.cloud.status : "network") + "). Check your connection and try again.");
+        return;
+      }
+      msg.style.color = "var(--ink)";
+      msg.textContent = L("اتمسح كل حاجة. البرنامج هيفتح زي أول مرة…", "Everything deleted. The app will open as first run…");
+      setTimeout(function () { location.replace(location.origin + location.pathname + "?wiped=1#/home"); }, 1000);
+    }, 60);
+  }
+  btn.addEventListener("pointerdown", startHold);
+  btn.addEventListener("pointerup", stopHold);
+  btn.addEventListener("pointercancel", stopHold);
+  btn.addEventListener("pointerleave", stopHold);
+  btn.addEventListener("touchstart", function (e) { e.preventDefault(); startHold(e); }, { passive: false });
+  btn.addEventListener("touchend", stopHold);
+  btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+}
+
 function clearAllItemsFlow() {
   var n = liveItems().length;
   var w = sheet('<div class="stack">' +
@@ -1704,7 +1814,9 @@ function viewSettings() {
     '<button class="btn block" id="instBtn">📲 ' + L("تثبيت التطبيق", "Install app") + '</button></div>' +
     '<div class="panel"><h3 style="color:var(--bad)">' + L("منطقة الخطر", "Danger zone") + '</h3>' +
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل الأصناف بس — الجلسات والتقارير هتفضل زي ما هي.", "Delete all items only — sessions and reports stay as they are.") + '</div>' +
-    '<button class="btn block" id="clrItems" style="margin-bottom:10px">🗑️ ' + L("مسح كل الأصناف", "Delete all items") + '</button>' +
+    '<button class="btn block" id="clrItems" style="margin-bottom:18px">🗑️ ' + L("مسح كل الأصناف", "Delete all items") + '</button>' +
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل حاجة والبدء من جديد — كل البيانات على الجهاز وعلى حسابك تتشال، والبرنامج يرجع زي أول مرة.", "Delete everything and start over — all data on this device and on your account is removed, and the app goes back to first run.") + '</div>' +
+    '<button class="btn danger block" id="wipeAll">🧨 ' + L("مسح كل حاجة والبدء من جديد", "Delete everything and start over") + '</button>' +
     '</div>';
   $("#sBack").onclick = function () { go("#/more"); };
   $("#st_save").onclick = function () {
@@ -1735,6 +1847,7 @@ function viewSettings() {
   };
   $("#instBtn").onclick = function () { doInstall(); };
   $("#clrItems").onclick = clearAllItemsFlow;
+  $("#wipeAll").onclick = wipeAllFlow;
 }
 function viewAbout() {
   app.innerHTML = '<div class="spread" style="margin-bottom:10px"><h1 style="margin:0">' + L("عن البرنامج", "About") + '</h1><button class="linkbtn" id="abBack">← ' + L("رجوع", "Back") + '</button></div>' +

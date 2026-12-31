@@ -174,10 +174,23 @@
     } catch (e) {}
   })();
 
+  /* مسح مستند السحابة نفسه (DELETE) — بيتأكد إن مفيش نسخة قديمة ترجع مع أول مزامنة */
+  async function wipeDoc() {
+    if (!A) return { ok: true, status: 0, signedIn: false };
+    var t = await token();
+    var r = await fetch(docUrl(), { method: 'DELETE', headers: { Authorization: 'Bearer ' + t } });
+    if (r.status === 401) {
+      t = await token(true);
+      r = await fetch(docUrl(), { method: 'DELETE', headers: { Authorization: 'Bearer ' + t } });
+    }
+    return { ok: r.ok || r.status === 404, status: r.status, signedIn: true };
+  }
+
   g.JardAuth = {
     get user() { return A ? { uid: A.uid, email: A.email, verified: !!A.ver, name: A.name || '' } : null; },
     onChange: function (cb) { subs.push(cb); if (A) cb(this.user); return function () { subs = subs.filter(function (x) { return x !== cb; }); }; },
     ready: function () { return Promise.resolve(this.user); },
+    wipe: wipeDoc,
     async signUp(email, pw, name) {
       var j = await idt('accounts:signUp', { email: email, password: pw, returnSecureToken: true });
       A = null; setAuth(j); A.ver = false; A.name = name || ''; persist();

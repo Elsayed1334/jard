@@ -1,5 +1,5 @@
 /* جرد — Service Worker: تخزين الهيكل للعمل بدون إنترنت */
-var V = 'jard-v23';
+var V = 'jard-v24';
 var SHELL = ['./','./index.html','./style.css?v=9','./app.js?v=22','./sheet.js?v=1','./firebase-config.js?v=2','./auth.js?v=4','./apple-touch-icon.png','./manifest.webmanifest','./logo.svg','./icon-192.png','./icon-512.png','./favicon.png'];
 
 self.addEventListener('install', function (e) {
