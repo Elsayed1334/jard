@@ -127,6 +127,68 @@ function saveNow(opts) {
   return writeLocal();
 }
 
+/* ====== مين عدّ إيه: كل عدّية بتتحفظ باسم صاحبها ======
+   الجهاز ده = شخص واحد (pid ثابت على الجهاز)، عشان لو أكتر من واحد شغالين على نفس الحساب
+   عدّياتهم تتحفظ كل واحدة لوحدها بدل ما تمسح بعض. */
+function pid() {
+  var k = "jard.pid", v = "";
+  try { v = localStorage.getItem(k) || ""; } catch (e) {}
+  if (!v) {
+    v = "p" + Math.random().toString(36).slice(2, 9) + nowMs().toString(36).slice(-4);
+    try { localStorage.setItem(k, v); } catch (e) {}
+  }
+  return v;
+}
+function whoName() { return S.meta.me.name || L("بدون اسم", "Unnamed"); }
+/* نص خانة «عدّه» — بيوري كل اللي عدّوا الصنف لو أكتر من واحد */
+function byLabel(l) {
+  if (!l) return "";
+  var c = l.by2 || {}, ks = Object.keys(c);
+  if (ks.length > 1) {
+    ks.sort(function (x, y) { return (c[x].at || 0) - (c[y].at || 0); });
+    return ks.map(function (k) { return (c[k].n || L("بدون اسم", "Unnamed")) + " " + fmtQ(c[k].q); }).join(" · ") + (l.conflict ? " ⚠️" : "");
+  }
+  return byLabel(l);
+}
+/* المسجّل = آخر عدّية، والتنبيه بيظهر لو القيم مختلفة */
+function recomputeLine(l) {
+  var c = l.by2 || {}, ks = Object.keys(c);
+  if (!ks.length) { l.conflict = false; l.byList = []; return l; }
+  ks.sort(function (x, y) { return (c[y].at || 0) - (c[x].at || 0); });
+  var latest = c[ks[0]], vals = ks.map(function (k) { return num(c[k].q); }), same = true;
+  for (var i = 1; i < vals.length; i++) { if (Math.abs(vals[i] - vals[0]) > 1e-9) { same = false; break; } }
+  l.qty = latest.q;
+  l.by = latest.n || "";
+  if (latest.at) l.at = latest.at;
+  l.conflict = ks.length > 1 && !same;
+  l.byList = ks.map(function (k) { return { n: c[k].n || "", q: c[k].q, at: c[k].at || 0 }; });
+  return l;
+}
+function addContrib(l, q) {
+  l.by2 = l.by2 || {};
+  l.by2[pid()] = { n: whoName(), q: q, at: nowMs() };
+  return recomputeLine(l);
+}
+/* دمج عدّيتين لنفس الصنف من جهازين: بنجمع مشاركات الأشخاص، مفيش حد بيمسح التاني */
+function mergeLine(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  var m = Object.assign({}, (b.upd || 0) > (a.upd || 0) ? b : a);
+  var c = {};
+  [a, b].forEach(function (x) {
+    var y = x.by2 || {};
+    Object.keys(y).forEach(function (k) { if (!c[k] || (y[k].at || 0) > (c[k].at || 0)) c[k] = y[k]; });
+    /* عدّية قديمة اتسجلت قبل التحديث: بنحوّلها لمشاركة باسم صاحبها */
+    if (!x.by2 && x.qty != null && x.qty !== "" && x.at) {
+      var lk = "old:" + (x.by || "?");
+      if (!c[lk] || (x.at || 0) > (c[lk].at || 0)) c[lk] = { n: x.by || L("بدون اسم", "Unnamed"), q: x.qty, at: x.at };
+    }
+  });
+  if (Object.keys(c).length) { m.by2 = c; recomputeLine(m); }
+  m.upd = Math.max(a.upd || 0, b.upd || 0);
+  return m;
+}
+
 /* ================= audit ================= */
 function log(act, det) {
   S.audit.unshift({ id: uid("a"), ts: nowMs(), who: S.meta.me.name || L("بدون اسم", "Unnamed"), role: S.meta.me.role || "admin", act: act, det: det || "" });
@@ -152,7 +214,13 @@ function mergeSnap(remote) {
   (remote.sessions || []).forEach(function (r) { var l = sm[r.id]; if (!l || (r.upd || 0) > (l.upd || 0)) { sm[r.id] = r; changed++; } });
   S.sessions = Object.keys(sm).map(function (k) { return sm[k]; });
   var lm = {}; S.lines.forEach(function (s) { lm[s.id] = s; });
-  (remote.lines || []).forEach(function (r) { var l = lm[r.id]; if (!l || (r.upd || 0) > (l.upd || 0)) { lm[r.id] = r; changed++; } });
+  (remote.lines || []).forEach(function (r) {
+    var l = lm[r.id];
+    if (!l) { lm[r.id] = r; changed++; return; }
+    var before = JSON.stringify(l);
+    lm[r.id] = mergeLine(l, r);
+    if (JSON.stringify(lm[r.id]) !== before) changed++;
+  });
   S.lines = Object.keys(lm).map(function (k) { return lm[k]; });
   var seen = {}; S.audit.forEach(function (a) { seen[a.id] = 1; });
   (remote.audit || []).forEach(function (a) { if (!seen[a.id]) { S.audit.push(a); seen[a.id] = 1; changed++; } });
@@ -1020,10 +1088,14 @@ function viewCount(sid, iid) {
     '<span class="muted mono" style="font-size:12.5px">' + (idx + 1) + " / " + ls.length + ' · ' + L("معدود ", "counted ") + done + '</span></div>' +
     (closed ? '<div class="panel tight" style="border-color:#F3E1BC;background:#FFF7E6;font-size:13px">' + L("الجلسة مغلقة — العد مقفول. تقدر تشوف الأرقام بس.", "Session is closed — counting is locked. You can still view numbers.") + '</div>' : '') +
     '<div class="panel"><div class="count-hero"><div class="nm">' + esc(l.name) + '</div>' +
-    '<div class="meta">' + (l.code ? '<span dir="ltr">' + esc(l.code) + '</span> · ' : "") + (l.loc ? esc(l.loc) + " · " : "") + L("الوحدة: ", "unit: ") + esc(l.unit || "-") + '</div></div>' +
+    '<div class="meta">' + (l.code ? '<span dir="ltr">' + esc(l.code) + '</span> · ' : "") + (l.loc ? esc(l.loc) + " · " : "") + L("الوحدة: ", "unit: ") + esc(l.unit || "-") + (l.by ? " · " + L("عدّه: ", "counted by: ") + esc(l.by) : "") + '</div></div>' +
     '<div class="qty-display"><input id="qty" inputmode="decimal" value="' + esc(cnt.buf) + '" placeholder="0" aria-label="quantity"><span class="u">' + esc(l.unit || "") + '</span></div>' +
     '<div class="diff-line"><span>' + L("الرصيد الدفتري", "Book qty") + '</span><b class="mono">' + fmtQ(l.book) + '</b></div>' +
     '<div class="diff-line"><span>' + L("الفرق", "Difference") + '</span><b class="mono" id="diffNow">—</b></div>' +
+    (l.conflict ? '<div class="panel tight" style="border-color:#F3E1BC;background:#FFF7E6;font-size:13px;line-height:1.7">' +
+      '<b style="color:var(--bad)">⚠️ ' + L("الصنف ده عدّه أكتر من واحد بقيم مختلفة:", "More than one person counted this, with different numbers:") + '</b><br>' +
+      esc((l.byList || []).map(function (c) { return (c.n || L("بدون اسم", "Unnamed")) + " — " + fmtQ(c.q); }).join(" · ")) + '<br>' +
+      L("المسجّل دلوقتي هو آخر عدّية. لو مش صح، اكتب الكمية الصح واحفظ عشان تتحل.", "The recorded number is the latest count. If it is wrong, type the right quantity and save to settle it.") + '</div>' : '') +
     '<div class="quick"><button data-add="1">+1</button><button data-add="5">+5</button><button data-add="10">+10</button><button data-add="0" id="clr">' + L("تفريغ", "Clear") + '</button>' +
     '<button id="calcBtn" class="calcq" title="' + L("آلة حاسبة", "Calculator") + '">🧮</button></div>' +
     '<div class="keypad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (n) { return '<button data-k="' + n + '">' + n + '</button>'; }).join("") +
@@ -1085,7 +1157,7 @@ function viewCount(sid, iid) {
     var raw = inp.value.trim();
     if (raw === "") { toast(L("اكتب الكمية المعدودة", "Enter the counted quantity"), "err"); return; }
     var qv = num(raw);
-    l.qty = qv; l.at = nowMs(); l.by = S.meta.me.name || ""; l.upd = nowMs();
+    addContrib(l, qv); l.upd = nowMs();
     log("count.set", l.name + " · " + fmtQ(qv) + " (" + L("دفتري", "book") + " " + fmtQ(l.book) + ")");
     pendingPush = true; save();
     var nxt = null;
@@ -1198,7 +1270,10 @@ function paintProgress(sid, box) {
     byLoc[k] = byLoc[k] || { t: 0, c: 0 };
     byLoc[k].t++;
     if (l.qty != null && l.qty !== "") byLoc[k].c++;
-    if (l.qty != null && l.qty !== "" && l.by) byWho[l.by] = (byWho[l.by] || 0) + 1;
+    if (l.qty != null && l.qty !== "") {
+      var who = (l.byList && l.byList.length) ? l.byList.map(function (c) { return c.n; }) : (l.by ? [l.by] : []);
+      who.forEach(function (n) { if (n) byWho[n] = (byWho[n] || 0) + 1; });
+    }
   });
   var left = ls.filter(function (l) { return l.qty == null || l.qty === ""; });
   var first = ls.filter(function (l) { return l.at; }).map(function (l) { return l.at; }).sort(function (a, b) { return a - b; })[0];
@@ -1437,7 +1512,7 @@ function diffData(sid, store) {
   }).map(function (l) {
     var d = num(l.qty) - num(l.book);
     return { loc: l.loc || L("بدون مخزن", "No warehouse"), code: l.code || "", name: l.name || "", unit: l.unit || "",
-      book: num(l.book), qty: num(l.qty), diff: d, cost: num(l.cost), val: d * num(l.cost), by: l.by || "", at: l.at || 0 };
+      book: num(l.book), qty: num(l.qty), diff: d, cost: num(l.cost), val: d * num(l.cost), by: byLabel(l), at: l.at || 0 };
   }).sort(function (a, b) { return Math.abs(b.val) - Math.abs(a.val); });
 }
 function diffByStoreRows(sid, store) {
@@ -1529,14 +1604,14 @@ function sessionSheets(sid, kind) {
   var s = sessById(sid), ls = linesOf(sid), st = sessStats(sid);
   var diffRows = [["كود", "اسم الصنف", "مخزن", "دفتري", "معدود", "الفرق", "تكلفة الوحدة", "قيمة الفرق", "عدّه"]]
     .concat(ls.filter(function (l) { return l.qty != null && l.qty !== "" && Math.abs(num(l.qty) - num(l.book)) > 1e-9; })
-      .map(function (l) { var d = num(l.qty) - num(l.book); return [l.code, l.name, l.loc, num(l.book), num(l.qty), d, num(l.cost), d * num(l.cost), l.by || ""]; }));
+      .map(function (l) { var d = num(l.qty) - num(l.book); return [l.code, l.name, l.loc, num(l.book), num(l.qty), d, num(l.cost), d * num(l.cost), byLabel(l)]; }));
   var progRows = [["البند", "القيمة"], ["اسم الجلسة", s.name], ["المخزن", s.loc || "كل المخازن"], ["التاريخ", s.date], ["الحالة", s.status === "open" ? "مفتوحة" : "مغلقة"],
     ["عدد الأصناف", st.total], ["المعدود", st.counted], ["اللي لسه", st.left], ["نسبة الإنجاز", st.pct + "%"],
     ["عدد الفروقات", st.diffs], ["قيمة العجز", -st.shortage], ["قيمة الزيادة", st.excess], ["الصافي", st.net]];
   var leftRows = [["كود", "اسم الصنف", "مخزن", "الرصيد الدفتري"]]
     .concat(ls.filter(function (l) { return l.qty == null || l.qty === ""; }).map(function (l) { return [l.code, l.name, l.loc, num(l.book)]; }));
   var allRows = [["كود", "اسم الصنف", "مخزن", "دفتري", "معدود", "الفرق", "قيمة الفرق", "عدّه", "وقت العد"]]
-    .concat(ls.map(function (l) { var done = l.qty != null && l.qty !== ""; var d = done ? num(l.qty) - num(l.book) : ""; return [l.code, l.name, l.loc, num(l.book), done ? num(l.qty) : "", d, done ? d * num(l.cost) : "", l.by || "", l.at ? fmtDT(l.at) : ""]; }));
+    .concat(ls.map(function (l) { var done = l.qty != null && l.qty !== ""; var d = done ? num(l.qty) - num(l.book) : ""; return [l.code, l.name, l.loc, num(l.book), done ? num(l.qty) : "", d, done ? d * num(l.cost) : "", byLabel(l), l.at ? fmtDT(l.at) : ""]; }));
   if (kind === "diff") return [{ name: "الفروقات", rows: diffRows }, { name: "الإنجاز", rows: progRows }];
   return [{ name: "الفروقات", rows: diffRows }, { name: "الإنجاز", rows: progRows }, { name: "اللي لسه", rows: leftRows }, { name: "كل الأصناف", rows: allRows }, { name: "المخازن", rows: storeSummaryRows(sid) }];
 }
@@ -1575,7 +1650,7 @@ function printSession(sid, kind) {
     html += '<h2>الفروقات (' + diffs.length + ')</h2><table class="brk"><thead><tr><th>الكود</th><th>الصنف</th><th>المخزن</th><th>دفتري</th><th>معدود</th><th>الفرق</th><th>قيمة الفرق</th><th>عدّه</th></tr></thead><tbody>' +
       (diffs.length ? diffs.map(function (l) {
         var d = num(l.qty) - num(l.book);
-        return '<tr><td>' + esc(l.code || "") + '</td><td>' + esc(l.name) + '</td><td>' + esc(l.loc || "") + '</td><td>' + nb(fmtQ(l.book)) + '</td><td>' + nb(fmtQ(l.qty)) + '</td><td>' + nb((d > 0 ? "+" : "") + fmtQ(d)) + '</td><td>' + nb(fmt(d * num(l.cost), 2)) + '</td><td>' + esc(l.by || "") + '</td></tr>';
+        return '<tr><td>' + esc(l.code || "") + '</td><td>' + esc(l.name) + '</td><td>' + esc(l.loc || "") + '</td><td>' + nb(fmtQ(l.book)) + '</td><td>' + nb(fmtQ(l.qty)) + '</td><td>' + nb((d > 0 ? "+" : "") + fmtQ(d)) + '</td><td>' + nb(fmt(d * num(l.cost), 2)) + '</td><td>' + esc(byLabel(l)) + '</td></tr>';
       }).join("") : '<tr><td colspan="8">لا توجد فروقات</td></tr>') + '</tbody></table>';
   }
   html += '<h2>الإنجاز حسب المخزن</h2><table class="brk"><thead><tr><th>المخزن</th><th>أصناف</th><th>معدود</th><th>فروقات</th><th>النسبة</th></tr></thead><tbody>' +
