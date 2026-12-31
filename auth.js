@@ -137,16 +137,16 @@
       var want = sessionStorage.getItem('jard-gnonce');
       if (want && nc && want !== nc) return;
       var pl = JSON.parse(atob(gid.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-      if (want && pl.nonce && pl.nonce !== want) { g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: 'NONCE' } })); return; }
+      if (want && pl.nonce && pl.nonce !== want) { document.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: 'NONCE' } })); return; }
       sessionStorage.removeItem('jard-gnonce');
       idt('accounts:signInWithIdp', {
         postBody: 'id_token=' + encodeURIComponent(gid) + '&providerId=google.com',
         requestUri: location.origin + '/', returnSecureToken: true
       }).then(function (j) {
         A = null; setAuth(j); A.ver = true; A.name = pl.name || ''; persist(); emit();
-        g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: true } }));
+        document.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: true } }));
       }).catch(function (e) {
-        g.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: (e && e.message) || 'ERR' } }));
+        document.dispatchEvent(new CustomEvent('jard-app-signin', { detail: { ok: false, code: (e && e.message) || 'ERR' } }));
       });
     } catch (e) {}
   };
