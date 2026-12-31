@@ -346,6 +346,9 @@ async function syncPull(silent) {
         await saveNow({ merge: true });
         /* الدمج غيّر حاجة (زي شاهد حذف رجع من جهاز قديم) — بنرفع النسخة الصح تاني */
         pendingPush = true; localDirty = true; syncPush();
+      } else if ((S.meta.upd || 0) > ((r && r.upd) || 0)) {
+        /* عندنا تعديلات محلية أحدث من السحابة (شغل أوفلاين أو الصفحة اتقفلت قبل الرفع) */
+        pendingPush = true; localDirty = true; syncPush();
       }
       syncState.on = true; syncState.last = nowMs(); syncState.err = "";
       paintNet();
