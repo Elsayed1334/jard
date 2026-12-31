@@ -277,7 +277,11 @@ async function syncPull(silent) {
     try {
       var r = await JardAuth.pull();
       var n = mergeSnap(r);
-      if (n) { await saveNow({ merge: true }); }
+      if (n) {
+        await saveNow({ merge: true });
+        /* الدمج غيّر حاجة (زي شاهد حذف رجع من جهاز قديم) — بنرفع النسخة الصح تاني */
+        pendingPush = true; localDirty = true; syncPush();
+      }
       syncState.on = true; syncState.last = nowMs(); syncState.err = "";
       paintNet();
       return n;
@@ -620,7 +624,12 @@ function paintItems() {
   var list = searchItems(itemsQuery).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ar"); });
   if (itemsStore) list = list.filter(function (i) { return norm(i.loc) === norm(itemsStore); });
   if (!list.length) {
-    box.innerHTML = '<div class="empty"><div class="big">🔍</div><p>' + (itemsQuery ? L("مفيش نتائج للبحث ده", "No matches") : L("مفيش أصناف لسه", "No items yet")) + '</p></div>';
+    var why = itemsQuery ? L("مفيش نتائج للبحث ده", "No matches for this search")
+      : (itemsStore ? L("مفيش أصناف في مخزن «" + itemsStore + "»", "No items in warehouse \u00ab" + itemsStore + "\u00bb") : L("مفيش أصناف لسه", "No items yet"));
+    box.innerHTML = '<div class="empty"><div class="big">🔍</div><p>' + esc(why) + '</p>' +
+      ((itemsStore || itemsQuery) ? '<button class="btn sm" id="clrFilter">' + L("اعرض كل الأصناف", "Show all items") + '</button>' : '') + '</div>';
+    var cf = $("#clrFilter");
+    if (cf) cf.onclick = function () { itemsStore = ""; itemsQuery = ""; viewItems(); };
     return;
   }
   var shown = list.slice(0, 300);
@@ -1518,7 +1527,7 @@ function openImport() {
     pendingPush = true; saveNow();
     closeSheet();
     showImportResult({ added: added, updated: updated, skipped: skipped, skipRows: skipRows, total: parsed.rows.length, fname: parsed.fname });
-    if (location.hash.indexOf("#/items") === 0) { paintItems(); } else { go("#/items"); }
+    if (location.hash.indexOf("#/items") === 0) { viewItems(); } else { go("#/items"); }
   }
   function showImportResult(r) {
     var w2 = sheet('<div class="stack">' +
