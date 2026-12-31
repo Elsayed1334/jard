@@ -241,6 +241,31 @@ async function autoBackup(reason) {
     return true;
   } catch (e) { return false; }
 }
+/* استرجاع نسخة: أي حاجة موجودة دلوقتي ومش في النسخة بتتعلّم كشاهد حذف
+   عشان المزامنة ما ترجّعهاش من السحابة بعد الاسترجاع */
+function applyRestore(data, reason) {
+  var bakI = {}, bakS = {};
+  (data.items || []).forEach(function (i) { bakI[i.id] = 1; });
+  (data.sessions || []).forEach(function (x) { bakS[x.id] = 1; });
+  var keepGone = JSON.parse(JSON.stringify(S.meta.gone || { i: {}, s: {} }));
+  S.items.forEach(function (i) { if (!bakI[i.id]) { markGone("i", i.id); } });
+  S.sessions.forEach(function (x) { if (!bakS[x.id]) { markGone("s", x.id); } });
+  var newGone = JSON.parse(JSON.stringify(S.meta.gone || { i: {}, s: {} }));
+  S.items = data.items || []; S.sessions = data.sessions || []; S.lines = data.lines || []; S.audit = data.audit || [];
+  S.meta = Object.assign({}, DEF_META, data.meta || {});
+  var g = { i: {}, s: {} };
+  ["i", "s"].forEach(function (k) {
+    [keepGone, newGone, (data.meta || {}).gone || {}].forEach(function (src) {
+      var m = src[k] || {};
+      Object.keys(m).forEach(function (id) { if (!g[k][id] || m[id] > g[k][id]) g[k][id] = m[id]; });
+    });
+  });
+  S.meta.gone = g;
+  log("data.restore", reason || "");
+  pendingPush = true; localDirty = true; saveNow();
+  syncPush();
+}
+
 async function restoreLastBackup() {
   var list = await bakGet(), b = list[0];
   if (!b) { toast(L("مفيش نسخة أمان محفوظة", "No safety copy saved"), "err"); return false; }
@@ -248,13 +273,9 @@ async function restoreLastBackup() {
                               "Restore the copy from " + fmtDT(b.at) + " (" + (b.reason || "") + ")? Current data will be replaced."), L("رجّع النسخة", "Restore"));
   if (!ok) return false;
   await autoBackup("قبل الاسترجاع");
-  S.items = b.data.items || []; S.sessions = b.data.sessions || []; S.lines = b.data.lines || []; S.audit = b.data.audit || [];
-  S.meta = Object.assign({}, DEF_META, b.data.meta || {});
-  if (!S.meta.gone) S.meta.gone = { i: {}, s: {} };
-  log("data.restore", L("نسخة أمان ", "safety copy ") + fmtDT(b.at));
-  pendingPush = true; await saveNow(); localDirty = true;
+  applyRestore(b.data, L("نسخة أمان ", "safety copy ") + fmtDT(b.at));
   toast(L("اترجعت النسخة", "Copy restored"), "ok");
-  location.reload();
+  setTimeout(function () { location.reload(); }, 600);
   return true;
 }
 
@@ -2077,9 +2098,7 @@ function viewSettings() {
       if (!obj || obj.app !== "jard" || !Array.isArray(obj.items)) throw new Error("bad");
       if (!(await confirmBox(L("استرجاع النسخة هيستبدل البيانات الحالية على الجهاز. تكمل؟", "Restoring replaces the current data on this device. Continue?"), L("استرجاع", "Restore")))) return;
       await autoBackup(L("قبل استرجاع نسخة", "before restoring a copy"));
-      S.items = obj.items || []; S.sessions = obj.sessions || []; S.lines = obj.lines || []; S.audit = obj.audit || [];
-      S.meta = Object.assign({}, DEF_META, obj.meta || {}); S.meta.me = Object.assign({ name: "", role: "admin" }, S.meta.me || {});
-      log("data.restore", f.name); pendingPush = true; await saveNow();
+      applyRestore(obj, f.name);
       toast(L("اترجعت البيانات", "Data restored"), "ok"); go("#/home");
     } catch (err) { toast(L("الملف مش نسخة صحيحة", "That file is not a valid backup"), "err"); }
   };
