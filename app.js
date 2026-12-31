@@ -75,7 +75,7 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, c = t
 
 /* ================= state + storage ================= */
 var S = { items: [], sessions: [], lines: [], audit: [], meta: {} };
-var DEF_META = { cur: "ر.س", me: { name: "", role: "admin" }, seq: 0, seeded: false, upd: 0, stores: [] };
+var DEF_META = { cur: "ر.س", me: { name: "", role: "admin" }, seq: 0, seeded: false, upd: 0, stores: [], gone: { i: {}, s: {} } };
 var DB_NAME = "jard", DB_VER = 1, db = null;
 
 function openDB() {
@@ -100,6 +100,10 @@ async function loadAll() {
   S.meta.me = Object.assign({ name: "", role: "admin" }, S.meta.me || {});
   S.meta.upd = S.meta.upd || 0;
   if (!Array.isArray(S.meta.stores)) S.meta.stores = [];
+  /* شواهد الحذف: أي صنف/جلسة اتمسحت بتفضل علامتها عشان المزامنة ما ترجّعهاش */
+  if (!S.meta.gone || typeof S.meta.gone !== "object") S.meta.gone = { i: {}, s: {} };
+  if (!S.meta.gone.i) S.meta.gone.i = {};
+  if (!S.meta.gone.s) S.meta.gone.s = {};
 }
 
 var saveTimer = null, pendingPush = false, localDirty = false;
@@ -199,7 +203,21 @@ function isAdmin() { return (S.meta.me.role || "admin") === "admin"; }
 /* ================= sync ================= */
 var syncState = { on: false, busy: false, last: 0, err: "", tries: 0 };
 function snapshot() {
-  return { v: 1, app: "jard", upd: S.meta.upd, items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit.slice(0, 600), meta: { cur: S.meta.cur, me: S.meta.me, seq: S.meta.seq, stores: S.meta.stores || [] } };
+  return { v: 1, app: "jard", upd: S.meta.upd, items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit.slice(0, 600), meta: { cur: S.meta.cur, me: S.meta.me, seq: S.meta.seq, stores: S.meta.stores || [], gone: S.meta.gone || { i: {}, s: {} } } };
+}
+/* بنشيل أي حاجة متسجلة في شواهد الحذف — بعد أي دمج مع السحابة */
+function purgeGone() {
+  var g = S.meta.gone || { i: {}, s: {} }, gi = g.i || {}, gs = g.s || {};
+  var n0 = S.items.length + S.sessions.length + S.lines.length;
+  S.items = S.items.filter(function (x) { return !gi[x.id]; });
+  S.sessions = S.sessions.filter(function (x) { return !gs[x.id]; });
+  S.lines = S.lines.filter(function (l) { return !gs[l.sid]; });
+  return n0 !== (S.items.length + S.sessions.length + S.lines.length);
+}
+function markGone(kind, id) {
+  if (!S.meta.gone) S.meta.gone = { i: {}, s: {} };
+  if (!S.meta.gone[kind]) S.meta.gone[kind] = {};
+  S.meta.gone[kind][id] = nowMs();
 }
 function mergeSnap(remote) {
   if (!remote || !remote.v) return 0;
@@ -230,6 +248,15 @@ function mergeSnap(remote) {
     if (!Array.isArray(S.meta.stores)) S.meta.stores = [];
     remote.meta.stores.forEach(function (n) { if (n && S.meta.stores.indexOf(n) < 0) { S.meta.stores.push(n); changed++; } });
   }
+  if (remote.meta && remote.meta.gone) {
+    if (!S.meta.gone) S.meta.gone = { i: {}, s: {} };
+    ["i", "s"].forEach(function (k) {
+      var r = remote.meta.gone[k] || {};
+      if (!S.meta.gone[k]) S.meta.gone[k] = {};
+      Object.keys(r).forEach(function (id) { if (!S.meta.gone[k][id] || r[id] > S.meta.gone[k][id]) { S.meta.gone[k][id] = r[id]; changed++; } });
+    });
+  }
+  if (purgeGone()) changed++;
   return changed;
 }
 /* قفل: مزامنة واحدة في المرة — مفيش سحب ورفع متداخلين */
@@ -591,7 +618,7 @@ function viewItems() {
 function paintItems() {
   var box = $("#itemsList"); if (!box) return;
   var list = searchItems(itemsQuery).sort(function (a, b) { return String(a.name).localeCompare(String(b.name), "ar"); });
-  if (itemsStore) list = list.filter(function (i) { return (i.loc || "") === itemsStore; });
+  if (itemsStore) list = list.filter(function (i) { return norm(i.loc) === norm(itemsStore); });
   if (!list.length) {
     box.innerHTML = '<div class="empty"><div class="big">🔍</div><p>' + (itemsQuery ? L("مفيش نتائج للبحث ده", "No matches") : L("مفيش أصناف لسه", "No items yet")) + '</p></div>';
     return;
@@ -602,9 +629,11 @@ function paintItems() {
       return '<div class="item-row" data-item="' + i.id + '">' +
         '<div class="main"><div class="nm">' + esc(i.name || "—") + '</div>' +
         '<div class="sub"><span dir="ltr">' + esc(i.code || "") + '</span>' + (i.loc ? '<span>📍 ' + esc(i.loc) + '</span>' : '') + (i.barcode ? '<span dir="ltr">' + esc(i.barcode) + '</span>' : '') + '</div></div>' +
-        '<div class="qty">' + fmtQ(i.bookQty) + '<small>' + esc(i.unit || L("وحدة", "unit")) + '</small></div></div>';
+        '<button class="qty" data-book="' + i.id + '" title="' + L("تعديل الرصيد الدفتري", "Edit book qty") + '">' + fmtQ(i.bookQty) + '<small>' + esc(i.unit || L("وحدة", "unit")) + '</small><span class="pen">✏️</span></button></div>';
     }).join("") + '</div>';
   box.onclick = function (e) {
+    var q = e.target.closest("[data-book]");
+    if (q) { e.stopPropagation(); var itq = itemById(q.getAttribute("data-book")); if (itq) editBookQty(itq); return; }
     var r = e.target.closest("[data-item]");
     if (r) openItemForm(itemById(r.getAttribute("data-item")));
   };
@@ -783,6 +812,37 @@ function clearAllItemsFlow() {
   btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 }
 
+/* تعديل الرصيد الدفتري على طول من شاشة الأصناف (مش العدّية) */
+function editBookQty(it) {
+  var w = sheet('<div class="stack">' +
+    '<div class="panel tight" style="box-shadow:none"><div style="font-weight:800">' + esc(it.name || "—") + '</div>' +
+    '<div class="muted" style="font-size:12.5px">' + (it.code ? '<span dir="ltr">' + esc(it.code) + '</span> · ' : '') + L("الوحدة: ", "unit: ") + esc(it.unit || "-") + (it.loc ? " · 📍 " + esc(it.loc) : "") + '</div></div>' +
+    '<label class="fld">' + L("الرصيد الدفتري", "Book qty") + '<input id="bkq" inputmode="decimal" autocomplete="off" value="' + fmtQ(it.bookQty) + '"></label>' +
+    '<div class="muted" style="font-size:12.5px;line-height:1.7">' + L("ده الرصيد الدفتري (اللي المفروض يكون في المخزن). العدّية بتتسجل من شاشة الجرد وبتتقارن بالرصيد ده.", "This is the book quantity (what should be in stock). Counts are recorded in the count screen and compared against it.") + '</div>' +
+    '<button class="btn p block" id="bkSave">' + L("حفظ الرصيد", "Save book qty") + '</button>' +
+    '<div id="bkNote" class="muted" style="font-size:12px;text-align:center"></div></div>', { title: L("تعديل الرصيد الدفتري", "Edit book qty") });
+  var inp = $("#bkq", w);
+  setTimeout(function () { try { inp.focus(); inp.select(); } catch (e) {} }, 260);
+  function commit() {
+    var from = Number(it.bookQty) || 0, to = num(inp.value);
+    if (inp.value.trim() === "") { toast(L("اكتب الرصيد", "Enter a quantity"), "err"); return; }
+    if (Math.abs(from - to) < 1e-9) { closeSheet(); return; }
+    it.bookQty = to; it.upd = nowMs();
+    /* بنود الجلسات المفتوحة بتاخد الرصيد الجديد عشان الفروقات تتحسب صح */
+    var n = 0;
+    S.lines.forEach(function (l) {
+      if (l.iid === it.id) { var ss = sessById(l.sid); if (ss && ss.status === "open") { l.book = to; l.upd = nowMs(); n++; } }
+    });
+    log("book.set", (it.name || "") + ": " + fmtQ(from) + " ← " + fmtQ(to) + (n ? " · " + n + " " + L("بند جرد", "count line") : ""));
+    pendingPush = true; saveNow();
+    closeSheet();
+    toast(L("اتحفظ الرصيد الدفتري", "Book qty saved"), "ok");
+    if (location.hash.indexOf("#/items") === 0) paintItems(); else route();
+  }
+  $("#bkSave", w).onclick = commit;
+  inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); commit(); } });
+}
+
 function openItemForm(it) {
   if (!isAdmin() && it) { toast(L("المراجع مش بيعدّل الأصناف", "Reviewers cannot edit items"), "err"); return; }
   var isNew = !(it && it.id);
@@ -845,7 +905,10 @@ function openItemForm(it) {
   };
   if (!isNew) $("#fDel", w).onclick = async function () {
     if (!(await confirmBox(L("حذف الصنف؟ الفروقات القديمة في الجلسات هتفضل زي ما هي.", "Delete this item? Past session lines stay as they are."), L("حذف", "Delete")))) return;
-    it.del = true; it.upd = nowMs(); pendingPush = true; save();
+    it.del = true; it.delAt = nowMs(); it.upd = it.delAt;
+    markGone("i", it.id);
+    S.items = S.items.filter(function (x) { return x.id !== it.id; });
+    pendingPush = true; save(); syncPush();
     log("item.del", it.name); closeSheet(); toast(L("اتحذف", "Deleted"), "ok"); paintItems();
   };
 }
@@ -1312,32 +1375,44 @@ function paintProgress(sid, box) {
   var d = $("#delS", box);
   if (d) d.onclick = async function () {
     if (!(await confirmBox(L("حذف الجلسة وكل عدّياتها؟ مش هينفع ترجع.", "Delete this session and all its counts? This cannot be undone."), L("حذف", "Delete")))) return;
+    markGone("s", sid);
     S.sessions = S.sessions.filter(function (x) { return x.id !== sid; });
     S.lines = S.lines.filter(function (x) { return x.sid !== sid; });
+    syncPush();
     log("session.del", s.name); pendingPush = true; save(); toast(L("اتحذفت", "Deleted"), "ok"); go("#/sessions");
   };
 }
 
 /* ================= import / export ================= */
 var HEADMAP = [
-  ["code", ["كود", "الكود", "كود الصنف", "رمز", "code", "sku", "item code", "id"]],
-  ["name", ["اسم", "الاسم", "اسم الصنف", "الصنف", "البيان", "name", "item", "item name", "description"]],
-  ["barcode", ["باركود", "الباركود", "البركود", "barcode", "ean", "upc", "gtin"]],
-  ["unit", ["وحدة", "الوحدة", "وحده", "unit", "uom", "measure"]],
-  ["bookQty", ["رصيد", "الرصيد", "رصيد دفتري", "الكمية", "كمية", "qty", "quantity", "on hand", "onhand", "stock", "balance"]],
-  ["cost", ["تكلفة", "التكلفة", "سعر", "سعر التكلفة", "cost", "unit cost", "price"]],
-  ["loc", ["مخزن", "المخزن", "موقع", "الموقع", "store", "location", "warehouse", "branch"]]
+  ["code", ["كود", "الكود", "كود الصنف", "كود المادة", "رقم الصنف", "رقم المادة", "الرمز", "رمز", "code", "item code", "sku", "id"]],
+  ["name", ["اسم الصنف", "اسم المادة", "اسم المنتج", "الاسم", "البيان", "المادة", "السلعة", "المنتج", "اسم", "الصنف", "name", "item name", "item", "description", "product"]],
+  ["barcode", ["الباركود", "باركود", "البركود", "barcode", "ean", "upc", "gtin"]],
+  ["unit", ["الوحدة", "وحدة", "وحده", "القياس", "unit", "uom", "measure"]],
+  ["bookQty", ["الرصيد الدفتري", "رصيد دفتري", "الرصيد الحالي", "الرصيد الفعلي", "الكمية الحالية", "الكمية الفعلية", "الكمية", "الرصيد", "رصيد", "كمية", "العدد", "qty", "quantity", "on hand", "onhand", "stock", "balance"]],
+  ["cost", ["سعر التكلفة", "تكلفة الوحدة", "سعر الشراء", "سعر الوحدة", "التكلفة", "تكلفة", "سعر", "cost", "unit cost", "price"]],
+  ["loc", ["المخزن", "مخزن", "المستودع", "مستودع", "الفرع", "فرع", "المحل", "محل", "الموقع", "موقع", "القسم", "store", "location", "warehouse", "branch"]]
 ];
 function mapHeader(row) {
-  var map = {};
-  row.forEach(function (h, i) {
-    var v = norm(h).replace(/[()]/g, " ").trim();
+  /* تطابق كامل الأول، وبعدين احتواء — والأطول بيكسب (عشان «باركود» ما تتقراش «كود») */
+  var cells = row.map(function (h) { return norm(h).replace(/[()\[\]]/g, " ").replace(/\s+/g, " ").trim(); });
+  var cand = [];
+  cells.forEach(function (v, i) {
     if (!v) return;
-    for (var k = 0; k < HEADMAP.length; k++) {
-      var key = HEADMAP[k][0];
-      if (map[key] != null) continue;
-      if (HEADMAP[k][1].some(function (w) { return v === norm(w) || v.indexOf(norm(w)) >= 0; })) { map[key] = i; return; }
-    }
+    HEADMAP.forEach(function (h) {
+      h[1].forEach(function (w) {
+        var nw = norm(w);
+        if (!nw) return;
+        if (v === nw) cand.push({ k: h[0], i: i, score: 1000 + nw.length });
+        else if (v.indexOf(nw) >= 0) cand.push({ k: h[0], i: i, score: nw.length });
+      });
+    });
+  });
+  cand.sort(function (a, b) { return b.score - a.score; });
+  var map = {}, used = {};
+  cand.forEach(function (c) {
+    if (map[c.k] != null || used[c.i]) return;
+    map[c.k] = c.i; used[c.i] = 1;
   });
   return map;
 }
@@ -1428,12 +1503,14 @@ function openImport() {
       if (code) ex = liveItems().filter(function (i) { return norm(i.code) === norm(code); })[0] || null;
       if (!ex && bc) ex = liveItems().filter(function (i) { return norm(i.barcode) === norm(bc); })[0] || null;
       if (!ex && !code && !bc) ex = liveItems().filter(function (i) { return norm(i.name) === norm(name); })[0] || null;
+      var locVal = map.loc != null ? String(r[map.loc] == null ? "" : r[map.loc]).trim() : (ex ? ex.loc : "");
+      if (locVal) addStore(locVal);
       upsertItem({
         id: ex && ex.id, code: code, name: name, barcode: bc,
         unit: map.unit != null ? r[map.unit] : (ex ? ex.unit : ""),
         bookQty: map.bookQty != null ? r[map.bookQty] : (ex ? ex.bookQty : 0),
         cost: map.cost != null ? r[map.cost] : (ex ? ex.cost : 0),
-        loc: map.loc != null ? r[map.loc] : (ex ? ex.loc : "")
+        loc: locVal
       });
       if (ex) updated++; else added++;
     });
@@ -1464,7 +1541,7 @@ function openImport() {
 }
 
 function itemRowsForExport(store) {
-  var arr = liveItems().filter(function (i) { return !store || (i.loc || "") === store; });
+  var arr = liveItems().filter(function (i) { return !store || norm(i.loc) === norm(store); });
   return [["كود", "اسم الصنف", "باركود", "وحدة", "رصيد دفتري", "تكلفة الوحدة", "قيمة الرصيد", "مخزن"]].concat(
     arr.map(function (i) { return [i.code, i.name, i.barcode, i.unit, Number(i.bookQty) || 0, Number(i.cost) || 0, (Number(i.bookQty) || 0) * (Number(i.cost) || 0), i.loc]; })
   );
@@ -1711,6 +1788,7 @@ function viewReports(sid) {
 /* ================= audit ================= */
 var ACTS = {
   "item.add": ["إضافة صنف", "Item added"], "item.edit": ["تعديل صنف", "Item edited"], "item.del": ["حذف صنف", "Item deleted"],
+  "book.set": ["تعديل الرصيد الدفتري", "Book qty edited"],
   "items.import": ["استيراد أصناف", "Items imported"], "session.new": ["جلسة جديدة", "Session created"],
   "session.close": ["إغلاق جلسة", "Session closed"], "session.del": ["حذف جلسة", "Session deleted"],
   "count.set": ["تسجيل عدّية", "Count saved"], "data.clear": ["مسح البيانات", "Data cleared"],
@@ -2076,6 +2154,7 @@ function doInstall() {
 async function boot() {
   app = document.getElementById("app");
   await loadAll();
+  try { purgeGone(); } catch (e) {}
   if (!S.meta.lang) S.meta.lang = LANG;
   applyLang();
   document.getElementById("langBtn").onclick = function () { setLang(isEn() ? "ar" : "en"); };

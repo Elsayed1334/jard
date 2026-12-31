@@ -259,3 +259,8 @@ html body img,html body video,html body iframe,html body canvas,html body svg{ma
 .calc-grid button.eq{background:var(--teal);color:#fff;border-color:var(--teal)}
 .calc-grid button.fn{background:#F7F9FC;color:var(--ink-2)}
 .calc-grid button.w2{grid-column:span 2}
+
+/* كمية الصنف في شاشة الأصناف بقت زرار تعديل الرصيد الدفتري */
+.item-row button.qty{background:transparent;border:1px dashed transparent;border-radius:10px;padding:4px 6px;font-family:inherit;color:inherit;cursor:pointer}
+.item-row button.qty:active{background:var(--teal-l);border-color:#C9F1EB}
+.item-row button.qty .pen{display:block;font-size:9px;line-height:1;opacity:.45}
