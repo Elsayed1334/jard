@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private LinearLayout loadingBox;
     private TextView loadingText;
     private Button retryBtn;
+    private boolean mainLoaded;
     private ValueCallback<Uri[]> pendingFiles;
     private PermissionRequest pendingPerm;
     private String pendingJs;
@@ -155,11 +156,18 @@ public class MainActivity extends Activity {
             @SuppressWarnings("deprecation")
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-                showLoadError();
+                /* API < 23 fires this for subresources too: only the main page failing counts */
+                if (!mainLoaded && failingUrl != null && failingUrl.startsWith(START_URL)) showLoadError();
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                mainLoaded = false;
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                mainLoaded = true;
                 if (loadingBox != null) loadingBox.setVisibility(View.GONE);
                 view.evaluateJavascript(SHIM, null);
                 if (pendingJs != null) {
