@@ -115,7 +115,7 @@
   /* صفحة الرجوع للتطبيق: بتظهر في المتصفح الخارجي بعد الدخول */
   function appReturnPage(gid, nc, err) {
     var EN = document.documentElement.lang === 'en';
-    var link = gid ? ('jardapp://auth#id_token=' + encodeURIComponent(gid) + '&nonce=' + encodeURIComponent(nc || '')) : '';
+    var link = gid ? ('jardapp://auth?id_token=' + encodeURIComponent(gid) + '&nonce=' + encodeURIComponent(nc || '')) : '';
     var t = EN ? 'Signed in - go back to Jard' : 'تم تسجيل الدخول — ارجع لتطبيق جرد';
     var h = EN ? 'Tap the button to return to the app. Your account is ready there.' : 'اضغط الزرار ترجع للتطبيق، وحسابك هيكون جاهز جواه.';
     var b = EN ? 'Back to the app' : 'ارجع لتطبيق جرد';
