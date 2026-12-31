@@ -515,6 +515,61 @@ function paintItems() {
     if (r) openItemForm(itemById(r.getAttribute("data-item")));
   };
 }
+/* مسح كل الأصناف — الجلسات والتقارير بتفضل */
+function clearAllItemsFlow() {
+  var n = liveItems().length;
+  var w = sheet('<div class="stack">' +
+    '<div class="panel tight" style="background:var(--bad-l);border-color:#F6C9C9">' +
+    '<div style="font-weight:800;color:var(--bad);margin-bottom:6px">' + L("هيتشال نهائيًا:", "Permanently deleted:") + '</div>' +
+    '<div style="font-size:13.5px;line-height:1.7">' + L("كل الأصناف (" + n + " صنف) — الأكواد، الباركود، الوحدة، الرصيد الدفتري، التكلفة، والمخزن المرتبط بكل صنف.", "All items (" + n + ") — codes, barcodes, units, book balances, costs, and each item\'s warehouse.") + '</div></div>' +
+    '<div class="panel tight">' +
+    '<div style="font-weight:800;margin-bottom:6px">' + L("هيفضل زي ما هو:", "Stays as it is:") + '</div>' +
+    '<div style="font-size:13.5px;line-height:1.7">' + L("جلسات الجرد القديمة وعدّياتها وتقاريرها، سجل التغييرات، قائمة المخازن، الإعدادات، والحساب.", "Past count sessions with their counts and reports, the change log, the warehouse list, settings, and your account.") + '</div></div>' +
+    '<div class="muted" style="font-size:12.5px">' + L("مفيش رجوع بعد المسح. نزّل نسخة احتياطية الأول لو مش متأكد.", "This cannot be undone. Download a backup first if you are not sure.") + '</div>' +
+    '<button class="btn sm block" id="clrBk">⬇️ ' + L("تنزيل نسخة احتياطية", "Download a backup") + '</button>' +
+    '<button class="btn danger block" id="clrHold" style="position:relative;overflow:hidden">' +
+      '<span id="clrFill" style="position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.28)"></span>' +
+      '<span style="position:relative">🗑️ ' + L("اضغط باستمرار ثانيتين للمسح", "Press and hold 2 seconds to delete") + '</span></button>' +
+    '<div class="muted" style="font-size:12px;text-align:center">' + L("لو شلت إيدك قبل الثانيتين، مفيش حاجة هتتمسح.", "If you lift your finger early, nothing is deleted.") + '</div>' +
+    '</div>', { title: L("مسح كل الأصناف", "Delete all items") });
+  $("#clrBk", w).onclick = function () {
+    var data = JSON.stringify({ app: "jard", v: 1, at: nowMs(), items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit, meta: S.meta }, null, 1);
+    download("jard-backup-" + todayISO() + ".json", new Blob([data], { type: "application/json" }));
+    toast(L("اتنزّلت النسخة", "Backup downloaded"), "ok");
+  };
+  var btn = $("#clrHold", w), fill = $("#clrFill", w), t0 = 0, timer = null, done = false;
+  function stopHold() {
+    clearInterval(timer); timer = null;
+    if (!done && fill) fill.style.width = "0";
+  }
+  function startHold(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (timer || done) return;
+    t0 = nowMs();
+    timer = setInterval(function () {
+      var p = Math.min(1, (nowMs() - t0) / 2000);
+      if (fill) fill.style.width = Math.round(p * 100) + "%";
+      if (p >= 1) {
+        done = true; clearInterval(timer); timer = null;
+        S.items = [];
+        log("items.clear", n + " صنف");
+        pendingPush = true; saveNow();
+        closeSheet();
+        toast(L("اتمسحت كل الأصناف — الجلسات والتقارير زي ما هي", "All items deleted — sessions and reports are unchanged"), "ok");
+        go("#/items"); paintItems();
+        setTimeout(function () { route(); }, 50);
+      }
+    }, 60);
+  }
+  btn.addEventListener("pointerdown", startHold);
+  btn.addEventListener("pointerup", stopHold);
+  btn.addEventListener("pointercancel", stopHold);
+  btn.addEventListener("pointerleave", stopHold);
+  btn.addEventListener("touchstart", function (e) { e.preventDefault(); startHold(e); }, { passive: false });
+  btn.addEventListener("touchend", stopHold);
+  btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+}
+
 function openItemForm(it) {
   if (!isAdmin() && it) { toast(L("المراجع مش بيعدّل الأصناف", "Reviewers cannot edit items"), "err"); return; }
   var isNew = !(it && it.id);
@@ -654,7 +709,8 @@ function viewSession(sid, tab) {
     '<div class="row" style="margin-top:9px"><button class="btn sm grow" id="sessXls">📊 ' + L("كشف الجرد", "Count sheet") + '</button>' +
     '<button class="btn sm grow" id="sessDiffXls">📉 ' + L("كشف الفروق", "Differences") + '</button>' +
     '<button class="btn sm grow" id="sessPdf">🖨️ ' + L("PDF", "PDF") + '</button></div>' +
-    '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="sessPerStore">📦 ' + L("ملف إكسل لكل مخزن", "One Excel file per warehouse") + '</button></div></div>';
+    '<div class="row" style="margin-top:8px"><button class="btn sm grow" id="sessPerStore">📦 ' + L("ملف إكسل لكل مخزن", "One Excel file per warehouse") + '</button>' +
+    (s.status === "open" && isAdmin() ? '<button class="btn sm grow n" id="sessClose">🔒 ' + L("إغلاق الجلسة", "Close session") + '</button>' : '') + '</div></div>';
   var body = "";
   if (tab === "count") {
     body = '<div class="row" style="margin-bottom:10px"><button class="btn p grow" id="quickCount">🔢 ' + L("عدّ سريع", "Quick count") + '</button>' +
@@ -671,6 +727,8 @@ function viewSession(sid, tab) {
   $("#sessXls").onclick = function () { exportSessionXlsx(sid, "both"); };
   $("#sessDiffXls").onclick = function () { exportDiffsXlsx(sid, ""); };
   $("#sessPerStore").onclick = function () { exportPerStoreXlsx(sid); };
+  var scb = $("#sessClose");
+  if (scb) scb.onclick = function () { closeSessionFlow(sid); };
   $("#sessPdf").onclick = function () { printSession(sid, "both"); };
 
   if (tab === "count") {
@@ -767,6 +825,24 @@ function openCalc(onUse) {
     closeSheet();
     if (typeof onUse === "function") onUse(v);
   };
+}
+
+/* إغلاق الجلسة: نص واضح + رسالة بعد الإغلاق */
+async function closeSessionFlow(sid) {
+  var s = sessById(sid);
+  if (!s || s.status !== "open") return;
+  var st = sessStats(sid);
+  var ok = await confirmBox(
+    L("إغلاق الجلسة؟ العدّ هيقف خلاص والأرقام هتثبت زي ما هي. تقدر تشوفها وتصدّرها في أي وقت، لكن مش هينفع ترجع تعدّل العدّ.",
+      "Close this session? Counting stops and the numbers freeze as they are. You can still view and export them any time, but you can no longer change the counts.")
+    + "\n\n" + L("معدود ", "Counted ") + st.counted + "/" + st.total + " · " + L("فروقات ", "Diffs ") + st.diffs,
+    L("إغلاق الجلسة", "Close session"));
+  if (!ok) return;
+  s.status = "closed"; s.closedAt = nowMs(); s.upd = nowMs();
+  log("session.close", s.name);
+  pendingPush = true; save();
+  toast(L("اتقفلت الجلسة — العدّ اتقفل والأرقام ثابتة", "Session closed — counting is locked and numbers are frozen"), "ok");
+  route();
 }
 
 /* ================= counting screen ================= */
@@ -1005,11 +1081,7 @@ function paintProgress(sid, box) {
   $("#pXlsx", box).onclick = function () { exportSessionXlsx(sid, "both"); };
   $("#pPdf", box).onclick = function () { printSession(sid, "both"); };
   var c = $("#closeS", box);
-  if (c) c.onclick = async function () {
-    if (!(await confirmBox(L("إغلاق الجلسة؟ بعد كده العد بيقف والأرقام تثبت.", "Close this session? Counting stops and numbers freeze."), L("إغلاق", "Close")))) return;
-    s.status = "closed"; s.closedAt = nowMs(); s.upd = nowMs(); log("session.close", s.name);
-    pendingPush = true; save(); toast(L("اتقفلت الجلسة", "Session closed"), "ok"); route();
-  };
+  if (c) c.onclick = function () { closeSessionFlow(sid); };
   var d = $("#delS", box);
   if (d) d.onclick = async function () {
     if (!(await confirmBox(L("حذف الجلسة وكل عدّياتها؟ مش هينفع ترجع.", "Delete this session and all its counts? This cannot be undone."), L("حذف", "Delete")))) return;
@@ -1382,7 +1454,7 @@ var ACTS = {
   "session.close": ["إغلاق جلسة", "Session closed"], "session.del": ["حذف جلسة", "Session deleted"],
   "count.set": ["تسجيل عدّية", "Count saved"], "data.clear": ["مسح البيانات", "Data cleared"],
   "data.restore": ["استرجاع نسخة", "Backup restored"], "account.in": ["تسجيل دخول", "Signed in"], "account.out": ["خروج", "Signed out"],
-  "store.add": ["إضافة مخزن", "Warehouse added"], "store.rename": ["تعديل مخزن", "Warehouse renamed"], "store.del": ["حذف مخزن", "Warehouse removed"]
+  "items.clear": ["مسح كل الأصناف", "All items deleted"], "store.add": ["إضافة مخزن", "Warehouse added"], "store.rename": ["تعديل مخزن", "Warehouse renamed"], "store.del": ["حذف مخزن", "Warehouse removed"]
 };
 function actLabel(k) { var v = ACTS[k]; return v ? L(v[0], v[1]) : k; }
 var auditQ = "";
@@ -1555,6 +1627,8 @@ function viewSettings() {
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("ثبّت جرد على الشاشة الرئيسية عشان يفتح بسرعة ويشتغل أوفلاين.", "Install JARD on your home screen so it opens fast and works offline.") + '</div>' +
     '<button class="btn block" id="instBtn">📲 ' + L("تثبيت التطبيق", "Install app") + '</button></div>' +
     '<div class="panel"><h3 style="color:var(--bad)">' + L("منطقة الخطر", "Danger zone") + '</h3>' +
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل الأصناف بس (الجلسات والتقارير هتفضل).", "Delete all items only (sessions and reports stay).") + '</div>' +
+    '<button class="btn block" id="clrItems" style="margin-bottom:10px">🗑️ ' + L("مسح كل الأصناف", "Delete all items") + '</button>' +
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل البيانات من الجهاز ده. نزّل نسخة الأول لو محتاجها.", "Clear all data from this device. Download a backup first if you need it.") + '</div>' +
     '<button class="btn danger block" id="wipe">' + L("مسح كل البيانات", "Clear all data") + '</button></div>';
   $("#sBack").onclick = function () { go("#/more"); };
@@ -1585,6 +1659,7 @@ function viewSettings() {
     } catch (err) { toast(L("الملف مش نسخة صحيحة", "That file is not a valid backup"), "err"); }
   };
   $("#instBtn").onclick = function () { doInstall(); };
+  $("#clrItems").onclick = clearAllItemsFlow;
   $("#wipe").onclick = async function () {
     if (!(await confirmBox(L("مسح كل البيانات نهائيًا من الجهاز؟", "Permanently clear all data on this device?"), L("امسح", "Clear")))) return;
     S.items = []; S.sessions = []; S.lines = []; S.audit = []; S.meta = Object.assign({}, DEF_META);
