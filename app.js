@@ -515,6 +515,26 @@ function paintItems() {
     if (r) openItemForm(itemById(r.getAttribute("data-item")));
   };
 }
+/* مسح كل حاجة والبدء من جديد (أصناف + جلسات + مخازن + سجل + إعدادات) */
+async function wipeEverything() {
+  var n = liveItems().length, ns = S.sessions.length, nst = (S.meta.stores || []).length;
+  S.items = []; S.sessions = []; S.lines = []; S.audit = [];
+  S.meta = Object.assign({}, DEF_META, { stores: [] });
+  S.meta.me = { name: "", role: "admin" };
+  log("data.clear", n + " صنف · " + ns + " جلسة · " + nst + " مخزن");
+  await saveNow();
+  localDirty = true;
+  var signedIn = !!(window.JardAuth && JardAuth.user);
+  var cloudOk = true;
+  if (signedIn) {
+    try { cloudOk = await JardAuth.push(snapshot(), true); } catch (e) { cloudOk = false; }
+    if (cloudOk) { localDirty = false; syncState.last = nowMs(); syncState.err = ""; }
+    else { syncState.err = "push"; }
+    paintNet();
+  }
+  return { signedIn: signedIn, cloudOk: cloudOk };
+}
+
 /* مسح كل الأصناف — الجلسات والتقارير بتفضل */
 function clearAllItemsFlow() {
   var n = liveItems().length;
@@ -1627,10 +1647,22 @@ function viewSettings() {
     '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("ثبّت جرد على الشاشة الرئيسية عشان يفتح بسرعة ويشتغل أوفلاين.", "Install JARD on your home screen so it opens fast and works offline.") + '</div>' +
     '<button class="btn block" id="instBtn">📲 ' + L("تثبيت التطبيق", "Install app") + '</button></div>' +
     '<div class="panel"><h3 style="color:var(--bad)">' + L("منطقة الخطر", "Danger zone") + '</h3>' +
-    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل الأصناف بس (الجلسات والتقارير هتفضل).", "Delete all items only (sessions and reports stay).") + '</div>' +
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل الأصناف بس — الجلسات والتقارير هتفضل زي ما هي.", "Delete all items only — sessions and reports stay as they are.") + '</div>' +
     '<button class="btn block" id="clrItems" style="margin-bottom:10px">🗑️ ' + L("مسح كل الأصناف", "Delete all items") + '</button>' +
-    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("مسح كل البيانات من الجهاز ده. نزّل نسخة الأول لو محتاجها.", "Clear all data from this device. Download a backup first if you need it.") + '</div>' +
-    '<button class="btn danger block" id="wipe">' + L("مسح كل البيانات", "Clear all data") + '</button></div>';
+    '<div class="muted" style="font-size:13px;margin-bottom:8px">' + L("أو ابدأ من جديد خالص: كل حاجة تتمسح وترجع زي أول مرة.", "Or start completely fresh: everything is cleared back to first run.") + '</div>' +
+    '<button class="btn danger block" id="wipeAllBtn">🧨 ' + L("مسح كل حاجة والبدء من جديد", "Delete everything and start over") + '</button>' +
+    '<div id="wipeAllWrap" hidden style="margin-top:12px;border:1px solid #F6C9C9;background:#FFF6F6;border-radius:14px;padding:12px">' +
+      '<div style="font-weight:800;color:var(--bad);margin-bottom:6px">' + L("هيتشال نهائيًا:", "Permanently deleted:") + '</div>' +
+      '<div style="font-size:13.5px;line-height:1.7">' + L("كل الأصناف، كل جلسات الجرد وعدّياتها وفروقاتها وتقاريرها، سجل التغييرات، قائمة المخازن، والإعدادات (الاسم والعملة).", "All items, every count session with its counts, differences and reports, the change log, the warehouse list, and settings (name and currency).") + '</div>' +
+      '<div style="font-weight:800;margin:10px 0 6px">' + L("هيفضل:", "Stays:") + '</div>' +
+      '<div style="font-size:13.5px;line-height:1.7">' + L("حسابك (تسجيل الدخول) بس. مفيش رجوع بعد المسح.", "Only your account (sign-in). There is no undo.") + '</div>' +
+      '<button class="btn sm block" id="wipeBk" style="margin:10px 0">⬇️ ' + L("خد نسخة احتياطية الأول", "Download a backup first") + '</button>' +
+      '<label class="fld">' + L("اكتب كلمة «امسح» للتأكيد", "Type the word «امسح» to confirm") + '<input id="wipeWord" type="text" autocomplete="off" spellcheck="false" placeholder="امسح"></label>' +
+      '<div class="row" style="margin-top:8px"><button class="btn grow" id="wipeCancel">' + L("إلغاء", "Cancel") + '</button>' +
+      '<button class="btn danger grow" id="wipeGo" disabled style="opacity:.55">' + L("امسح كل حاجة", "Delete everything") + '</button></div>' +
+      '<div id="wipeMsg" class="muted" style="font-size:12.5px;margin-top:8px"></div>' +
+    '</div>' +
+    '</div>';
   $("#sBack").onclick = function () { go("#/more"); };
   $("#st_save").onclick = function () {
     S.meta.me.name = $("#st_name").value.trim();
@@ -1660,11 +1692,39 @@ function viewSettings() {
   };
   $("#instBtn").onclick = function () { doInstall(); };
   $("#clrItems").onclick = clearAllItemsFlow;
-  $("#wipe").onclick = async function () {
-    if (!(await confirmBox(L("مسح كل البيانات نهائيًا من الجهاز؟", "Permanently clear all data on this device?"), L("امسح", "Clear")))) return;
-    S.items = []; S.sessions = []; S.lines = []; S.audit = []; S.meta = Object.assign({}, DEF_META);
-    await saveNow(); toast(L("اتمسحت", "Cleared"), "ok"); go("#/home");
+  $("#wipeAllBtn").onclick = function () {
+    var wrap = $("#wipeAllWrap");
+    wrap.hidden = !wrap.hidden;
+    if (!wrap.hidden) { var el = $("#wipeWord"); if (el) { try { el.focus(); } catch (e) {} } }
   };
+  $("#wipeCancel").onclick = function () { $("#wipeAllWrap").hidden = true; $("#wipeWord").value = ""; $("#wipeGo").disabled = true; $("#wipeGo").style.opacity = ".55"; $("#wipeMsg").textContent = ""; };
+  $("#wipeBk").onclick = function () {
+    var data = JSON.stringify({ app: "jard", v: 1, at: nowMs(), items: S.items, sessions: S.sessions, lines: S.lines, audit: S.audit, meta: S.meta }, null, 1);
+    download("jard-backup-" + todayISO() + ".json", new Blob([data], { type: "application/json" }));
+    toast(L("اتنزّلت النسخة", "Backup downloaded"), "ok");
+  };
+  (function () {
+    var wEl = $("#wipeWord"), goEl = $("#wipeGo");
+    function sync() {
+      var ok = String(wEl.value || "").trim() === L("امسح", "امسح");
+      goEl.disabled = !ok;
+      goEl.style.opacity = ok ? "1" : ".55";
+    }
+    wEl.addEventListener("input", sync);
+    wEl.addEventListener("keydown", function (e) { if (e.key === "Enter" && !goEl.disabled) { e.preventDefault(); goEl.click(); } });
+    goEl.onclick = async function () {
+      if (String(wEl.value || "").trim() !== L("امسح", "امسح")) return;
+      goEl.disabled = true; goEl.textContent = L("بيتمسح…", "Deleting…");
+      var r = await wipeEverything();
+      toast(L("اتمسح كل حاجة — البرنامج رجع زي أول مرة", "Everything deleted — the app is back to first run"), "ok");
+      if (r.signedIn && !r.cloudOk) {
+        $("#wipeMsg").textContent = L("اتمسح على الجهاز، بس الرفع للسحابة فشل — البيانات القديمة لسه على حسابك وهترجع مع أول مزامنة. جرّب تمسح تاني والنت شغال.", "Deleted on this device, but the cloud upload failed — the old data is still on your account and will come back on the next sync. Try again with a working connection.");
+        paintNet();
+        return;
+      }
+      go("#/home"); route();
+    };
+  })();
 }
 function viewAbout() {
   app.innerHTML = '<div class="spread" style="margin-bottom:10px"><h1 style="margin:0">' + L("عن البرنامج", "About") + '</h1><button class="linkbtn" id="abBack">← ' + L("رجوع", "Back") + '</button></div>' +
